@@ -1533,8 +1533,8 @@ void TestDtSingleNulByNamePmsgMountAndDiag() {
     const std::string uart = vm.Uart().CapturedOutput();
     assert(uart.find("[DT-PMSG-MNT-OK]") != std::string::npos);
     assert(uart.find("[PMSG] PMSG-TEST-OK") != std::string::npos);
-    assert(uart.find("[REGS] pc=") != std::string::npos);
-    assert(uart.find("[BT] #0 ") != std::string::npos);
+    assert(uart.find("[REGS] PC=") != std::string::npos);
+    assert(uart.find("[BT] #00 ") != std::string::npos);
     std::cout << "[PASS] Test 8: Single-NUL DT vbmeta/compatible, distinct by-name rdev, /dev/pmsg0, mount & [REGS]/[BT]\n";
 }
 

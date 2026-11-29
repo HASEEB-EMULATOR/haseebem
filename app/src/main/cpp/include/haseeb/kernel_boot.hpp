@@ -199,6 +199,7 @@ public:
         std::vector<std::pair<uint64_t, uint64_t>> lazy_prot_none_ranges;
         std::vector<MappedRegion> mapped_regions;
         uint64_t tagged_addr_ctrl = 0;
+        uint64_t abort_msg_va = 0;
     };
 
     struct FdTable {

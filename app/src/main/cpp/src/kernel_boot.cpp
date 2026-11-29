@@ -2062,12 +2062,31 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
     const CpuState& st = cpu.State();
     const uint64_t fault_pc = (st.sys.elr_el1 != 0ULL) ? st.sys.elr_el1 : st.pc;
 
+    // Print rolling syscall and instruction history BEFORE the crash footer so
+    // tail-capped log viewers always retain [FAIL], [ABORT_MSG], [REGS], and [BT].
+    LogToUart(DumpRecentSyscalls(64));
+    LogToUart(cpu.DumpRecentTrace(48));
+
     std::ostringstream hdr;
     hdr << "[FAIL] " << reason
         << " bin=" << (active_binary_.empty() ? "unknown" : active_binary_)
         << " pid=" << std::dec << pid
         << " insns=" << st.instructions_executed << "\r\n";
     LogToUart(hdr.str());
+
+    if (vm != nullptr && vm->abort_msg_va != 0ULL) {
+        char abuf[256]{};
+        if (ReadUserBytes(cpu, vm->abort_msg_va + 8ULL, abuf, sizeof(abuf) - 1u)) {
+            abuf[sizeof(abuf) - 1u] = '\0';
+            for (char& ch : abuf) {
+                if (ch == '\0') break;
+                if (ch == '\n' || ch == '\r') ch = ' ';
+            }
+            if (abuf[0] != '\0') {
+                LogToUart(std::string("[ABORT_MSG] ") + abuf + "\r\n");
+            }
+        }
+    }
 
     // Full AArch64 register dump for exact post-mortem debugging
     {
@@ -2092,12 +2111,15 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
         LogToUart(regs.str());
     }
 
-    // Frame-pointer stack backtrace (up to 24 frames)
+    // Frame-pointer stack backtrace (up to 24 frames), plus SP code-pointer hints if short
     {
         std::ostringstream bt;
+        int frames = 0;
         bt << "[BT] #00 " << DescribeGuestAddress(vm, fault_pc) << "\r\n";
+        ++frames;
         if (st.x[30] != 0ULL && st.x[30] != fault_pc) {
             bt << "[BT] #01 " << DescribeGuestAddress(vm, st.x[30]) << "\r\n";
+            ++frames;
         }
         uint64_t fp = UntagUserVa(st.x[29]);
         for (int frame = 2; frame < 24 && fp != 0ULL && (fp & 7ULL) == 0ULL; ++frame) {
@@ -2106,16 +2128,33 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
             if (pair[1] != 0ULL) {
                 bt << "[BT] #" << std::dec << std::setw(2) << std::setfill('0') << frame
                    << " " << DescribeGuestAddress(vm, pair[1]) << "\r\n";
+                ++frames;
             }
             const uint64_t next_fp = UntagUserVa(pair[0]);
             if (next_fp <= fp || (next_fp - fp) > 0x100000ULL) break;
             fp = next_fp;
         }
+        if (vm != nullptr && frames < 4 && st.sp_el[0] != 0ULL) {
+            const uint64_t sp = UntagUserVa(st.sp_el[0]);
+            int hints = 0;
+            for (uint64_t off = 0; off < 0x200ULL && hints < 10; off += 8ULL) {
+                uint64_t val = 0;
+                if (!ReadUserBytes(cpu, sp + off, &val, sizeof(val))) break;
+                const uint64_t cval = UntagUserVa(val);
+                if (cval == 0ULL || (cval & 3ULL) != 0ULL) continue;
+                for (const auto& reg : vm->mapped_regions) {
+                    if (reg.perms.find('x') != std::string::npos &&
+                        cval >= reg.start && cval < reg.end) {
+                        bt << "[BT] SP+0x" << std::hex << off << " "
+                           << DescribeGuestAddress(vm, cval) << "\r\n";
+                        ++hints;
+                        break;
+                    }
+                }
+            }
+        }
         LogToUart(bt.str());
     }
-
-    LogToUart(DumpRecentSyscalls(96));
-    LogToUart(cpu.DumpRecentTrace(64));
 }
 
 bool LinuxGuestSupervisor::LookupL3Pte(uint64_t va,
@@ -4950,6 +4989,24 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
             }
             if (opt == 56ULL /* PR_GET_TAGGED_ADDR_CTRL */) {
                 return (cur && cur->vm) ? static_cast<int64_t>(cur->vm->tagged_addr_ctrl) : 0;
+            }
+            if (opt == 0x53564d41ULL /* PR_SET_VMA */ && st.x[1] == 0ULL /* PR_SET_VMA_ANON_NAME */) {
+                if (cur && cur->vm && st.x[4] != 0ULL) {
+                    std::string vma_name;
+                    if (ReadUserString(cpu, st.x[4], vma_name) && !vma_name.empty()) {
+                        const uint64_t v_start = AlignDown4K(UntagUserVa(st.x[2]));
+                        const uint64_t v_end = v_start + AlignUp4K(st.x[3]);
+                        for (auto& reg : cur->vm->mapped_regions) {
+                            if (reg.start >= v_start && reg.end <= v_end) {
+                                reg.path = "[anon:" + vma_name + "]";
+                            }
+                        }
+                        if (vma_name.find("abort") != std::string::npos) {
+                            cur->vm->abort_msg_va = UntagUserVa(st.x[2]);
+                        }
+                    }
+                }
+                return 0;
             }
             return 0;
         }

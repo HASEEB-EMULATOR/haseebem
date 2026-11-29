@@ -197,7 +197,7 @@ class EmulatorRepository(private val context: Context) {
         }
     }
 
-    suspend fun readLogTail(systemRootDir: String?, fileName: String, maxLines: Int = 120): String =
+    suspend fun readLogTail(systemRootDir: String?, fileName: String, maxLines: Int = 400): String =
         withContext(Dispatchers.IO) {
             val candidates = buildList {
                 if (!systemRootDir.isNullOrBlank()) {

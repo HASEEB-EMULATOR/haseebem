@@ -428,8 +428,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 val (effRam, statusObj, traceTail, logTail) = withContext(Dispatchers.IO) {
                     val ram = runCatching { Engine.getEffectiveRamMb() }.getOrDefault(0)
                     val statusJson = runCatching { JSONObject(Engine.getBootStatus()) }.getOrNull()
-                    val trace = runCatching { Engine.readBootTrace(6144) }.getOrDefault("")
-                    val logs = runCatching { Engine.readLog(8192) }.getOrDefault("")
+                    val trace = runCatching { Engine.readBootTrace(24576) }.getOrDefault("")
+                    val logs = runCatching { Engine.readLog(32768) }.getOrDefault("")
                     Quad(ram, statusJson, trace, logs)
                 }
 
@@ -499,8 +499,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             if (Engine.nativeLibraryLoaded && Engine.isRunning()) {
                 Engine.stop()
             }
-            val logs = if (Engine.nativeLibraryLoaded) Engine.readLog(8192) else ""
-            val trace = if (Engine.nativeLibraryLoaded) Engine.readBootTrace(6144) else ""
+            val logs = if (Engine.nativeLibraryLoaded) Engine.readLog(32768) else ""
+            val trace = if (Engine.nativeLibraryLoaded) Engine.readBootTrace(24576) else ""
             val statusJson = if (Engine.nativeLibraryLoaded) {
                 runCatching { JSONObject(Engine.getBootStatus()) }.getOrNull()
             } else {
@@ -709,8 +709,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 refreshTelemetryOnce()
                 if (_uiState.value.isVmRunning && Engine.nativeLibraryLoaded && !Engine.isRunning()) {
                     val (trace, logs, statusJson) = withContext(Dispatchers.IO) {
-                        val tr = runCatching { Engine.readBootTrace(6144) }.getOrDefault("")
-                        val lg = runCatching { Engine.readLog(8192) }.getOrDefault("")
+                        val tr = runCatching { Engine.readBootTrace(24576) }.getOrDefault("")
+                        val lg = runCatching { Engine.readLog(32768) }.getOrDefault("")
                         val st = runCatching { JSONObject(Engine.getBootStatus()) }.getOrNull()
                         Triple(tr, lg, st)
                     }
@@ -761,8 +761,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val (telemetry, logs, trace) = withContext(Dispatchers.IO) {
             val jsonStr = Engine.getPhoneTelemetry()
             val parsed = parseTelemetryJson(jsonStr)
-            val tail = Engine.readLog(4096)
-            val bootTrace = Engine.readBootTrace(4096)
+            val tail = Engine.readLog(16384)
+            val bootTrace = Engine.readBootTrace(16384)
             Triple(parsed, tail, bootTrace)
         }
         _uiState.update { state ->
