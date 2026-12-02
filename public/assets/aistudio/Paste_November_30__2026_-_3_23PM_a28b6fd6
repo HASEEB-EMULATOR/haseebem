@@ -1,0 +1,325 @@
+[1796034186760][INFO] Engine root path configured: /data/user/0/com.haseeb.emulator/files/systems/vm_0bba5650
+[1796034186763][INFO] Native library directory set: /data/app/~~4N213Cdl2WYAGVNxPC-2OQ==/com.haseeb.emulator-TXAf4dSXVp4Et0sejaVptw==/lib/arm64
+[1796034186763][INFO] Configured device profile: Galaxy S25 Ultra (SM-S938B)
+[1796034186780][INFO] Loaded system.img (3080 MiB, blk=4096, partitioned)
+[1796034186818][INFO] Full-System VM staged (RAM=1024 MiB via memfd, FDT @0x2145386496)
+[1796034186818][UART] [HASEEB-VM] AArch64 bootloader stub initialized
+[1796034186818][UART] [HASEEB-VM] RAM: 1024 MiB @ 0x40000000, DTB @ 0x7fe00000 (3176 B)
+[1796034186818][UART] [HASEEB-VM] Kernel @ 0x40080000 (0 B), Initrd @ 0x0 (0 B, cpio=0 entries)
+[1796034186819][UART] [HASEEB-VM] Bootargs: console=ttyAMA0 earlycon=pl011,0x09000000 androidboot.hardware=virt androidboot.selinux=permissive haseeb.api=29
+[1796034186819][UART] [HASEEB-VM] GICv3, PSCI v1.0, PL011/PL031/SP805 & Virtio-MMIO (blk/net/con/rng/balloon/gpu/touch/kbd/snd) online.
+[1796034186819][UART] [SELF-TEST] powerof2(8,64,1,7)=1110
+[1796034186819][INFO] [SELF-TEST] powerof2(8,64,1,7)=1110 (rc=0)
+[1796034186848][INFO] Booting guest target [/init] on AArch64 DBT/MMU core
+[1796034188236][UART] [KMSG] <6>init: init first stage started!
+[1796034188239][UART] [KMSG] <6>init: Unable to open /lib/modules, skipping module loading.
+[1796034188243][UART] [KMSG] <6>init: [libfs_mgr]ReadFstabFromDt(): failed to read fstab from dt
+[1796034188272][UART] [KMSG] <6>init: Using Android DT directory /proc/device-tree/firmware/android/
+[1796034188273][UART] [SIGNAL] pid=1 sig=6
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3b,0x7ffef358,0x400) -> 0 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=57(0x3b,0x3b,0x0) -> 0 @0x1001c6f938
+[1796034188274][UART] [SYS] pid=1 nr=56(0xffffff9c,0xb400001032eaaa90,0x88000) -> -2 @0x1001c6fd58 (/proc/device-tree/firmware/android/fstab_suffix)
+[1796034188274][UART] [SYS] pid=1 nr=56(0xffffff9c,0x7ffef338,0x88000) -> 60 @0x1001c6fd58 (...__/u:object_r:bootloader_boot_reason_prop:s0)
+[1796034188274][UART] [SYS] pid=1 nr=80(0x3c,0x7ffef250,0x88000) -> 0 @0x1001c70038
+[1796034188274][UART] [SYS] pid=1 nr=222(0x0,0x100000,0x1) -> 79777251328 @0x1001c6ff98
+[1796034188274][UART] [SYS] pid=1 nr=57(0x3c,0x3c,0x1) -> 0 @0x1001c6f938
+[1796034188274][UART] [SYS] pid=1 nr=56(0xffffff9c,0x7ffef7d9,0x88000) -> 61 @0x1001c6fd58 (/proc/cmdline)
+[1796034188274][UART] [SYS] pid=1 nr=80(0x3d,0x7ffef2c0,0x30000007ffef780) -> 0 @0x1001c70038
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3d,0x7ffef348,0x400) -> 113 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3d,0x7ffef348,0x400) -> 0 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=57(0x3d,0x3d,0x0) -> 0 @0x1001c6f938
+[1796034188274][UART] [SYS] pid=1 nr=56(0xffffff9c,0xb400001032eaa790,0x88000) -> 62 @0x1001c6fd58 (/proc/device-tree/firmware/android/compatible)
+[1796034188274][UART] [SYS] pid=1 nr=80(0x3e,0x7ffef2d0,0x30000007ffef790) -> 0 @0x1001c70038
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3e,0x7ffef358,0x400) -> 17 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3e,0x7ffef358,0x400) -> 0 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=57(0x3e,0x3e,0x0) -> 0 @0x1001c6f938
+[1796034188274][UART] [SYS] pid=1 nr=56(0xffffff9c,0xb400001032eaa790,0x88000) -> -2 @0x1001c6fd58 (/proc/device-tree/firmware/android/hardware)
+[1796034188274][UART] [SYS] pid=1 nr=56(0xffffff9c,0x7ffef7d9,0x88000) -> 63 @0x1001c6fd58 (/proc/cmdline)
+[1796034188274][UART] [SYS] pid=1 nr=80(0x3f,0x7ffef2c0,0x30000007ffef780) -> 0 @0x1001c70038
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3f,0x7ffef348,0x400) -> 113 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3f,0x7ffef348,0x400) -> 0 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=57(0x3f,0x3f,0x0) -> 0 @0x1001c6f938
+[1796034188274][UART] [SYS] pid=1 nr=48(0xffffff9c,0x7ffef8c9,0x0) -> -2 @0x1001c6fd78 (/odm/etc/fstab.virt)
+[1796034188274][UART] [SYS] pid=1 nr=48(0xffffff9c,0x7ffef8c9,0x0) -> -2 @0x1001c6fd78 (/vendor/etc/fstab.virt)
+[1796034188274][UART] [SYS] pid=1 nr=48(0xffffff9c,0x7ffef8c9,0x0) -> 0 @0x1001c6fd78 (/fstab.virt)
+[1796034188275][UART] [SYS] pid=1 nr=56(0xffffff9c,0x7ffef8e1,0x80000) -> 64 @0x1001c6fd58 (/fstab.virt)
+[1796034188275][UART] [SYS] pid=1 nr=222(0x1142eb7000,0x40000,0x3) -> 74137169920 @0x1001c6ff98
+[1796034188275][UART] [SYS] pid=1 nr=167(0x53564d41,0x0,0x1142eb7000) -> 0 @0x1001c6f7d8
+[1796034188275][UART] [SYS] pid=1 nr=80(0x40,0x7ffef350,0x0) -> 0 @0x1001c70038
+[1796034188275][UART] [SYS] pid=1 nr=222(0x1152eac000,0x40000,0x3) -> 74405560320 @0x1001c6ff98
+[1796034188275][UART] [SYS] pid=1 nr=167(0x53564d41,0x0,0x1152eac000) -> 0 @0x1001c6f7d8
+[1796034188275][UART] [SYS] pid=1 nr=63(0x40,0xb400001152eaf040,0x1000) -> 283 @0x1001c6f878
+[1796034188275][UART] [SYS] pid=1 nr=222(0x1102eb2000,0x40000,0x3) -> 73063407616 @0x1001c6ff98
+[1796034188275][UART] [SYS] pid=1 nr=167(0x53564d41,0x0,0x1102eb2000) -> 0 @0x1001c6f7d8
+[1796034188275][UART] [SYS] pid=1 nr=222(0x1122eb6000,0x40000,0x3) -> 73600294912 @0x1001c6ff98
+[1796034188275][UART] [SYS] pid=1 nr=167(0x53564d41,0x0,0x1122eb6000) -> 0 @0x1001c6f7d8
+[1796034188275][UART] [SYS] pid=1 nr=63(0x40,0xb400001152eaf040,0x1000) -> 0 @0x1001c6f878
+[1796034188275][UART] [SYS] pid=1 nr=48(0xffffff9c,0x41b926,0x0) -> -2 @0x1001c6fd78 (/metadata/gsi/dsu/booted)
+[1796034188275][UART] [SYS] pid=1 nr=56(0xffffff9c,0xb400001042eac0a0,0x88000) -> -2 @0x1001c6fd58 (...em/system_ext/etc/init/config/skip_mount.cfg)
+[1796034188275][UART] [SYS] pid=1 nr=56(0xffffff9c,0x7ffef228,0x88000) -> 65 @0x1001c6fd58 (/dev/__properties__/u:object_r:build_prop:s0)
+[1796034188275][UART] [SYS] pid=1 nr=80(0x41,0x7ffef140,0x88000) -> 0 @0x1001c70038
+[1796034188275][UART] [SYS] pid=1 nr=222(0x0,0x100000,0x1) -> 79778304000 @0x1001c6ff98
+[1796034188275][UART] [SYS] pid=1 nr=57(0x41,0x41,0x1) -> 0 @0x1001c6f938
+[1796034188275][UART] [SYS] pid=1 nr=57(0x40,0x40,0x0) -> 0 @0x1001c6f938
+[1796034188275][UART] [SYS] pid=1 nr=56(0xffffff9c,0x7ffef899,0x88000) -> 66 @0x1001c6fd58 (/proc/cmdline)
+[1796034188275][UART] [SYS] pid=1 nr=80(0x42,0x7ffef350,0x30000007ffef810) -> 0 @0x1001c70038
+[1796034188275][UART] [SYS] pid=1 nr=63(0x42,0x7ffef3d8,0x400) -> 113 @0x1001c6f878
+[1796034188275][UART] [SYS] pid=1 nr=63(0x42,0x7ffef3d8,0x400) -> 0 @0x1001c6f878
+[1796034188275][UART] [SYS] pid=1 nr=57(0x42,0x42,0x0) -> 0 @0x1001c6f938
+[1796034188275][UART] [SYS] pid=1 nr=66(0x36,0x7ffef308,0x1) -> 72 @0x1001c6fb38
+[1796034188275][UART] [SYS] pid=1 nr=226(0x1293081000,0x1000,0x3) -> 0 @0x1001c6f9f8
+[1796034188275][UART] [SYS] pid=1 nr=226(0x1293081000,0x1000,0x1) -> 0 @0x1001c6f9f8
+[1796034188275][UART] [SYS] pid=1 nr=98(0x10021af2f0,0x81,0x7fffffff) -> 0 @0x1001c1fed0
+[1796034188275][UART] [SYS] pid=1 nr=56(0xffffff9c,0xb400001042eac0a0,0x88000) -> 67 @0x1001c6fd58 (...vice-tree/firmware/android/vbmeta/compatible)
+[1796034188275][UART] [SYS] pid=1 nr=80(0x43,0x7ffef480,0x30000007ffef940) -> 0 @0x1001c70038
+[1796034188275][UART] [SYS] pid=1 nr=63(0x43,0x7ffef508,0x400) -> 15 @0x1001c6f878
+[1796034188276][UART] [SYS] pid=1 nr=63(0x43,0x7ffef508,0x400) -> 0 @0x1001c6f878
+[1796034188276][UART] [SYS] pid=1 nr=57(0x43,0x43,0x0) -> 0 @0x1001c6f938
+[1796034188276][UART] [SYS] pid=1 nr=135(0x2,0x7ffef5e8,0x0) -> 0 @0x1001c704b8
+[1796034188276][UART] [SYS] pid=1 nr=172(0x7ffef5e8,0x0,0x8) -> 1 @0x1001c1fed0
+[1796034188276][UART] [SYS] pid=1 nr=178(0x0,0x8,0x800000000000) -> 1 @0x1001c1fed0
+[1796034188276][UART] [SYS] pid=1 nr=174(0x1,0x8,0x800000000000) -> 0 @0x1001c6f3f8
+[1796034188276][UART] [SYS] pid=1 nr=240(0x1,0x1,0x6) -> 0 @0x1001c22e4c
+[1796034188276][UART] [TRACE] pc=0x1001c1feb0 op=0xaa0003e8 x0=0xb2 x1=0x0 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1feb4 op=0xaa0103e0 x0=0xb2 x1=0x0 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1feb8 op=0xaa0203e1 x0=0x0 x1=0x0 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1febc op=0xaa0303e2 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fec0 op=0xaa0403e3 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fec4 op=0xaa0503e4 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fec8 op=0xaa0603e5 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fecc op=0xd4000001 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x40201400 op=0xd4098b02 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x40201404 op=0xd69f03e0 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fed0 op=0xb140041f x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fed4 op=0xda809400 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fed8 op=0x5427a648 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fedc op=0xd65f03c0 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22df8 op=0x6f00e400 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22dfc op=0x12800015 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e00 op=0xaa0003f4 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e04 op=0xad0103e0 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e08 op=0xad0403e0 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e0c op=0xad0303e0 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e10 op=0xad0203e0 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e14 op=0xb9002bf5 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e18 op=0xb90033f3 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e1c op=0x94019669 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c887c0 op=0xb0000030 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c887c4 op=0xf9464211 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c887c8 op=0x91320210 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c887cc op=0xd61f0220 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c6f3f0 op=0xd28015c8 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c6f3f4 op=0xd4000001 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x40201400 op=0xd4098b02 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x40201404 op=0xd69f03e0 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c6f3f8 op=0xb140041f x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c6f3fc op=0xda809400 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c6f400 op=0x54fffd08 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c6f404 op=0xd65f03c0 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e20 op=0xf0fffe88 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e24 op=0x911f6108 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e28 op=0xb90037e0 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e2c op=0xf9001fff x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e30 op=0x93407e60 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e34 op=0xad400500 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e38 op=0x93407e81 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e3c op=0x910083e3 x0=0x1 x1=0x1 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e40 op=0x528000c2 x0=0x1 x1=0x1 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e44 op=0x52801e08 x0=0x1 x1=0x1 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e48 op=0xd4000001 x0=0x1 x1=0x1 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x40201400 op=0xd4098b02 x0=0x1 x1=0x1 nzcv=0x0
+[1796034188277][UART] [FAIL] exit=134 bin=/init pid=1 insns=18710846
+[1796034188277][UART] [REGS] PC=0x1001c22e4c (/system/lib64/bootstrap/libc.so+0x4de4c) LR=0x1001c22e20 (/system/lib64/bootstrap/libc.so+0x4de20) SP=0x7ffef630 FP=0x7ffef6d0 TPIDR=0x1002b9a000 SPSR=0x3c0
+[1796034188277][UART] [REGS] x00=0x0 x01=0x1 x02=0x6 x03=0x7ffef650
+[1796034188277][UART] [REGS] x04=0x803d35 x05=0x803d35 x06=0x803d35 x07=0x595dff6a62646762
+[1796034188277][UART] [REGS] x08=0xf0 x09=0x385435c0c1a433fc x10=0x0 x11=0xffffffc0ffffffdf
+[1796034188277][UART] [REGS] x12=0x1 x13=0x3e30 x14=0x1001c90d22 x15=0x7ffef86a
+[1796034188277][UART] [REGS] x16=0x1001c8dc80 x17=0x1001c6f3f0 x18=0x1000010000 x19=0x1
+[1796034188277][UART] [REGS] x20=0x1 x21=0xffffffff x22=0x10013935a0 x23=0x200ec480
+[1796034188277][UART] [REGS] x24=0x63726f662e746f6f x25=0x6264696f72646e61 x26=0x1002b9a000 x27=0x313d746f6f625f6c
+[1796034188277][UART] [REGS] x28=0x0 x29=0x7ffef6d0 x30=0x1001c22e20
+[1796034188278][UART] [BT] #00 0x1001c22e4c (/system/lib64/bootstrap/libc.so+0x4de4c)
+[1796034188278][UART] [BT] #01 0x1001c22e20 (/system/lib64/bootstrap/libc.so+0x4de20)
+[1796034188278][UART] [BT] #02 0x1212ecd038 (/system/lib64/libnetd_client.so+0x3038)
+[1796034188278][UART] [BT] #03 0x1212ece594 (/system/lib64/libnetd_client.so+0x4594)
+[1796034188278][UART] [BT] #04 0x200318ac (/system/bin/bootstrap/linker64+0x318ac)
+[1796034188278][UART] [BT] #05 0x1002954144 (/system/lib64/bootstrap/libdl.so+0x1144)
+[1796034188278][UART] [BT] #06 0x1212ecec60 (/system/lib64/libnetd_client.so+0x4c60)
+[1796034188278][UART] [BT] #07 0x1001c22b9c (/system/lib64/bootstrap/libc.so+0x4db9c)
+[1796034188278][UART] [BT] #08 0x1001d92230 (/system/lib64/libcutils.so+0xd230)
+[1796034188278][UART] [BT] #09 0x4b744c (/init+0xb744c)
+[1796034188278][UART] [BT] #10 0x47ba8c (/init+0x7ba8c)
+[1796034188278][UART] [BT] #11 0x478fd0 (/init+0x78fd0)
+[1796034188278][UART] [BT] #12 0x4764a4 (/init+0x764a4)
+[1796034188278][UART] [BT] #13 0x479b4c (/init+0x79b4c)
+[1796034188278][UART] [BT] #14 0x4751ac (/init+0x751ac)
+[1796034188278][UART] [BT] #15 0x42e0ec (/init+0x2e0ec)
+[1796034188278][UART] [BT] #16 0x1001c1e41c (/system/lib64/bootstrap/libc.so+0x4941c)
+[1796034188278][UART] [BT] #17 0x42e048 (/init+0x2e048)
+[1796034188278][UART] [BT] #18 0x2004cd48 (/system/bin/bootstrap/linker64+0x4cd48)
+[1796034188278][ERROR] Guest fault: Guest halted with non-zero exit=134, insns=18710846
+--- boot_trace.log ---
+[1796034186760][INFO] Engine root path configured: /data/user/0/com.haseeb.emulator/files/systems/vm_0bba5650
+[1796034186763][INFO] Native library directory set: /data/app/~~4N213Cdl2WYAGVNxPC-2OQ==/com.haseeb.emulator-TXAf4dSXVp4Et0sejaVptw==/lib/arm64
+[1796034186763][INFO] Configured device profile: Galaxy S25 Ultra (SM-S938B)
+[1796034186763][STAGE:SYS_IMG_PROBE] Probing system partition container & ext4 superblock
+[1796034186780][INFO] Loaded system.img (3080 MiB, blk=4096, partitioned)
+[1796034186780][STAGE:SYS_IMG_OK] Loaded system.img (3080 MiB, blk=4096, partitioned)
+[1796034186780][STAGE:VM_STAGING] Preparing VM board & memory allocation
+[1796034186780][STAGE:RAM_ALLOC] Staging 1024 MiB guest memfd
+[1796034186818][INFO] Full-System VM staged (RAM=1024 MiB via memfd, FDT @0x2145386496)
+[1796034186818][STAGE:BOOT_STUB] Executing AArch64 bootloader stub
+[1796034186819][INFO] [SELF-TEST] powerof2(8,64,1,7)=1110 (rc=0)
+[1796034186820][STAGE:GUEST_HANDOFF] Handing off to guest kernel / init binary
+[1796034186848][INFO] Booting guest target [/init] on AArch64 DBT/MMU core
+[1796034186848][STAGE:RUNNING] Executing [/init] (1024 MiB)
+[1796034186893][STAGE:RUNNING] Guest alive (100000 insns)
+[1796034187089][STAGE:RUNNING] Guest alive (1000000 insns)
+[1796034188236][UART] [KMSG] <6>init: init first stage started!
+[1796034188239][UART] [KMSG] <6>init: Unable to open /lib/modules, skipping module loading.
+[1796034188243][UART] [KMSG] <6>init: [libfs_mgr]ReadFstabFromDt(): failed to read fstab from dt
+[1796034188272][UART] [KMSG] <6>init: Using Android DT directory /proc/device-tree/firmware/android/
+[1796034188273][UART] [SIGNAL] pid=1 sig=6
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3b,0x7ffef358,0x400) -> 0 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=57(0x3b,0x3b,0x0) -> 0 @0x1001c6f938
+[1796034188274][UART] [SYS] pid=1 nr=56(0xffffff9c,0xb400001032eaaa90,0x88000) -> -2 @0x1001c6fd58 (/proc/device-tree/firmware/android/fstab_suffix)
+[1796034188274][UART] [SYS] pid=1 nr=56(0xffffff9c,0x7ffef338,0x88000) -> 60 @0x1001c6fd58 (...__/u:object_r:bootloader_boot_reason_prop:s0)
+[1796034188274][UART] [SYS] pid=1 nr=80(0x3c,0x7ffef250,0x88000) -> 0 @0x1001c70038
+[1796034188274][UART] [SYS] pid=1 nr=222(0x0,0x100000,0x1) -> 79777251328 @0x1001c6ff98
+[1796034188274][UART] [SYS] pid=1 nr=57(0x3c,0x3c,0x1) -> 0 @0x1001c6f938
+[1796034188274][UART] [SYS] pid=1 nr=56(0xffffff9c,0x7ffef7d9,0x88000) -> 61 @0x1001c6fd58 (/proc/cmdline)
+[1796034188274][UART] [SYS] pid=1 nr=80(0x3d,0x7ffef2c0,0x30000007ffef780) -> 0 @0x1001c70038
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3d,0x7ffef348,0x400) -> 113 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3d,0x7ffef348,0x400) -> 0 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=57(0x3d,0x3d,0x0) -> 0 @0x1001c6f938
+[1796034188274][UART] [SYS] pid=1 nr=56(0xffffff9c,0xb400001032eaa790,0x88000) -> 62 @0x1001c6fd58 (/proc/device-tree/firmware/android/compatible)
+[1796034188274][UART] [SYS] pid=1 nr=80(0x3e,0x7ffef2d0,0x30000007ffef790) -> 0 @0x1001c70038
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3e,0x7ffef358,0x400) -> 17 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3e,0x7ffef358,0x400) -> 0 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=57(0x3e,0x3e,0x0) -> 0 @0x1001c6f938
+[1796034188274][UART] [SYS] pid=1 nr=56(0xffffff9c,0xb400001032eaa790,0x88000) -> -2 @0x1001c6fd58 (/proc/device-tree/firmware/android/hardware)
+[1796034188274][UART] [SYS] pid=1 nr=56(0xffffff9c,0x7ffef7d9,0x88000) -> 63 @0x1001c6fd58 (/proc/cmdline)
+[1796034188274][UART] [SYS] pid=1 nr=80(0x3f,0x7ffef2c0,0x30000007ffef780) -> 0 @0x1001c70038
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3f,0x7ffef348,0x400) -> 113 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=63(0x3f,0x7ffef348,0x400) -> 0 @0x1001c6f878
+[1796034188274][UART] [SYS] pid=1 nr=57(0x3f,0x3f,0x0) -> 0 @0x1001c6f938
+[1796034188274][UART] [SYS] pid=1 nr=48(0xffffff9c,0x7ffef8c9,0x0) -> -2 @0x1001c6fd78 (/odm/etc/fstab.virt)
+[1796034188274][UART] [SYS] pid=1 nr=48(0xffffff9c,0x7ffef8c9,0x0) -> -2 @0x1001c6fd78 (/vendor/etc/fstab.virt)
+[1796034188274][UART] [SYS] pid=1 nr=48(0xffffff9c,0x7ffef8c9,0x0) -> 0 @0x1001c6fd78 (/fstab.virt)
+[1796034188275][UART] [SYS] pid=1 nr=56(0xffffff9c,0x7ffef8e1,0x80000) -> 64 @0x1001c6fd58 (/fstab.virt)
+[1796034188275][UART] [SYS] pid=1 nr=222(0x1142eb7000,0x40000,0x3) -> 74137169920 @0x1001c6ff98
+[1796034188275][UART] [SYS] pid=1 nr=167(0x53564d41,0x0,0x1142eb7000) -> 0 @0x1001c6f7d8
+[1796034188275][UART] [SYS] pid=1 nr=80(0x40,0x7ffef350,0x0) -> 0 @0x1001c70038
+[1796034188275][UART] [SYS] pid=1 nr=222(0x1152eac000,0x40000,0x3) -> 74405560320 @0x1001c6ff98
+[1796034188275][UART] [SYS] pid=1 nr=167(0x53564d41,0x0,0x1152eac000) -> 0 @0x1001c6f7d8
+[1796034188275][UART] [SYS] pid=1 nr=63(0x40,0xb400001152eaf040,0x1000) -> 283 @0x1001c6f878
+[1796034188275][UART] [SYS] pid=1 nr=222(0x1102eb2000,0x40000,0x3) -> 73063407616 @0x1001c6ff98
+[1796034188275][UART] [SYS] pid=1 nr=167(0x53564d41,0x0,0x1102eb2000) -> 0 @0x1001c6f7d8
+[1796034188275][UART] [SYS] pid=1 nr=222(0x1122eb6000,0x40000,0x3) -> 73600294912 @0x1001c6ff98
+[1796034188275][UART] [SYS] pid=1 nr=167(0x53564d41,0x0,0x1122eb6000) -> 0 @0x1001c6f7d8
+[1796034188275][UART] [SYS] pid=1 nr=63(0x40,0xb400001152eaf040,0x1000) -> 0 @0x1001c6f878
+[1796034188275][UART] [SYS] pid=1 nr=48(0xffffff9c,0x41b926,0x0) -> -2 @0x1001c6fd78 (/metadata/gsi/dsu/booted)
+[1796034188275][UART] [SYS] pid=1 nr=56(0xffffff9c,0xb400001042eac0a0,0x88000) -> -2 @0x1001c6fd58 (...em/system_ext/etc/init/config/skip_mount.cfg)
+[1796034188275][UART] [SYS] pid=1 nr=56(0xffffff9c,0x7ffef228,0x88000) -> 65 @0x1001c6fd58 (/dev/__properties__/u:object_r:build_prop:s0)
+[1796034188275][UART] [SYS] pid=1 nr=80(0x41,0x7ffef140,0x88000) -> 0 @0x1001c70038
+[1796034188275][UART] [SYS] pid=1 nr=222(0x0,0x100000,0x1) -> 79778304000 @0x1001c6ff98
+[1796034188275][UART] [SYS] pid=1 nr=57(0x41,0x41,0x1) -> 0 @0x1001c6f938
+[1796034188275][UART] [SYS] pid=1 nr=57(0x40,0x40,0x0) -> 0 @0x1001c6f938
+[1796034188275][UART] [SYS] pid=1 nr=56(0xffffff9c,0x7ffef899,0x88000) -> 66 @0x1001c6fd58 (/proc/cmdline)
+[1796034188275][UART] [SYS] pid=1 nr=80(0x42,0x7ffef350,0x30000007ffef810) -> 0 @0x1001c70038
+[1796034188275][UART] [SYS] pid=1 nr=63(0x42,0x7ffef3d8,0x400) -> 113 @0x1001c6f878
+[1796034188275][UART] [SYS] pid=1 nr=63(0x42,0x7ffef3d8,0x400) -> 0 @0x1001c6f878
+[1796034188275][UART] [SYS] pid=1 nr=57(0x42,0x42,0x0) -> 0 @0x1001c6f938
+[1796034188275][UART] [SYS] pid=1 nr=66(0x36,0x7ffef308,0x1) -> 72 @0x1001c6fb38
+[1796034188275][UART] [SYS] pid=1 nr=226(0x1293081000,0x1000,0x3) -> 0 @0x1001c6f9f8
+[1796034188275][UART] [SYS] pid=1 nr=226(0x1293081000,0x1000,0x1) -> 0 @0x1001c6f9f8
+[1796034188275][UART] [SYS] pid=1 nr=98(0x10021af2f0,0x81,0x7fffffff) -> 0 @0x1001c1fed0
+[1796034188275][UART] [SYS] pid=1 nr=56(0xffffff9c,0xb400001042eac0a0,0x88000) -> 67 @0x1001c6fd58 (...vice-tree/firmware/android/vbmeta/compatible)
+[1796034188275][UART] [SYS] pid=1 nr=80(0x43,0x7ffef480,0x30000007ffef940) -> 0 @0x1001c70038
+[1796034188275][UART] [SYS] pid=1 nr=63(0x43,0x7ffef508,0x400) -> 15 @0x1001c6f878
+[1796034188276][UART] [SYS] pid=1 nr=63(0x43,0x7ffef508,0x400) -> 0 @0x1001c6f878
+[1796034188276][UART] [SYS] pid=1 nr=57(0x43,0x43,0x0) -> 0 @0x1001c6f938
+[1796034188276][UART] [SYS] pid=1 nr=135(0x2,0x7ffef5e8,0x0) -> 0 @0x1001c704b8
+[1796034188276][UART] [SYS] pid=1 nr=172(0x7ffef5e8,0x0,0x8) -> 1 @0x1001c1fed0
+[1796034188276][UART] [SYS] pid=1 nr=178(0x0,0x8,0x800000000000) -> 1 @0x1001c1fed0
+[1796034188276][UART] [SYS] pid=1 nr=174(0x1,0x8,0x800000000000) -> 0 @0x1001c6f3f8
+[1796034188276][UART] [SYS] pid=1 nr=240(0x1,0x1,0x6) -> 0 @0x1001c22e4c
+[1796034188276][UART] [TRACE] pc=0x1001c1feb0 op=0xaa0003e8 x0=0xb2 x1=0x0 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1feb4 op=0xaa0103e0 x0=0xb2 x1=0x0 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1feb8 op=0xaa0203e1 x0=0x0 x1=0x0 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1febc op=0xaa0303e2 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fec0 op=0xaa0403e3 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fec4 op=0xaa0503e4 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fec8 op=0xaa0603e5 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fecc op=0xd4000001 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x40201400 op=0xd4098b02 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x40201404 op=0xd69f03e0 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fed0 op=0xb140041f x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fed4 op=0xda809400 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fed8 op=0x5427a648 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c1fedc op=0xd65f03c0 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22df8 op=0x6f00e400 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22dfc op=0x12800015 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e00 op=0xaa0003f4 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e04 op=0xad0103e0 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e08 op=0xad0403e0 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e0c op=0xad0303e0 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e10 op=0xad0203e0 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e14 op=0xb9002bf5 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e18 op=0xb90033f3 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c22e1c op=0x94019669 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188276][UART] [TRACE] pc=0x1001c887c0 op=0xb0000030 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c887c4 op=0xf9464211 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c887c8 op=0x91320210 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c887cc op=0xd61f0220 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c6f3f0 op=0xd28015c8 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c6f3f4 op=0xd4000001 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x40201400 op=0xd4098b02 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x40201404 op=0xd69f03e0 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c6f3f8 op=0xb140041f x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c6f3fc op=0xda809400 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c6f400 op=0x54fffd08 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c6f404 op=0xd65f03c0 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e20 op=0xf0fffe88 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e24 op=0x911f6108 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e28 op=0xb90037e0 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e2c op=0xf9001fff x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e30 op=0x93407e60 x0=0x0 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e34 op=0xad400500 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e38 op=0x93407e81 x0=0x1 x1=0x8 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e3c op=0x910083e3 x0=0x1 x1=0x1 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e40 op=0x528000c2 x0=0x1 x1=0x1 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e44 op=0x52801e08 x0=0x1 x1=0x1 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x1001c22e48 op=0xd4000001 x0=0x1 x1=0x1 nzcv=0x0
+[1796034188277][UART] [TRACE] pc=0x40201400 op=0xd4098b02 x0=0x1 x1=0x1 nzcv=0x0
+[1796034188277][UART] [FAIL] exit=134 bin=/init pid=1 insns=18710846
+[1796034188277][UART] [REGS] PC=0x1001c22e4c (/system/lib64/bootstrap/libc.so+0x4de4c) LR=0x1001c22e20 (/system/lib64/bootstrap/libc.so+0x4de20) SP=0x7ffef630 FP=0x7ffef6d0 TPIDR=0x1002b9a000 SPSR=0x3c0
+[1796034188277][UART] [REGS] x00=0x0 x01=0x1 x02=0x6 x03=0x7ffef650
+[1796034188277][UART] [REGS] x04=0x803d35 x05=0x803d35 x06=0x803d35 x07=0x595dff6a62646762
+[1796034188277][UART] [REGS] x08=0xf0 x09=0x385435c0c1a433fc x10=0x0 x11=0xffffffc0ffffffdf
+[1796034188277][UART] [REGS] x12=0x1 x13=0x3e30 x14=0x1001c90d22 x15=0x7ffef86a
+[1796034188277][UART] [REGS] x16=0x1001c8dc80 x17=0x1001c6f3f0 x18=0x1000010000 x19=0x1
+[1796034188277][UART] [REGS] x20=0x1 x21=0xffffffff x22=0x10013935a0 x23=0x200ec480
+[1796034188277][UART] [REGS] x24=0x63726f662e746f6f x25=0x6264696f72646e61 x26=0x1002b9a000 x27=0x313d746f6f625f6c
+[1796034188277][UART] [REGS] x28=0x0 x29=0x7ffef6d0 x30=0x1001c22e20
+[1796034188278][UART] [BT] #00 0x1001c22e4c (/system/lib64/bootstrap/libc.so+0x4de4c)
+[1796034188278][UART] [BT] #01 0x1001c22e20 (/system/lib64/bootstrap/libc.so+0x4de20)
+[1796034188278][UART] [BT] #02 0x1212ecd038 (/system/lib64/libnetd_client.so+0x3038)
+[1796034188278][UART] [BT] #03 0x1212ece594 (/system/lib64/libnetd_client.so+0x4594)
+[1796034188278][UART] [BT] #04 0x200318ac (/system/bin/bootstrap/linker64+0x318ac)
+[1796034188278][UART] [BT] #05 0x1002954144 (/system/lib64/bootstrap/libdl.so+0x1144)
+[1796034188278][UART] [BT] #06 0x1212ecec60 (/system/lib64/libnetd_client.so+0x4c60)
+[1796034188278][UART] [BT] #07 0x1001c22b9c (/system/lib64/bootstrap/libc.so+0x4db9c)
+[1796034188278][UART] [BT] #08 0x1001d92230 (/system/lib64/libcutils.so+0xd230)
+[1796034188278][UART] [BT] #09 0x4b744c (/init+0xb744c)
+[1796034188278][UART] [BT] #10 0x47ba8c (/init+0x7ba8c)
+[1796034188278][UART] [BT] #11 0x478fd0 (/init+0x78fd0)
+[1796034188278][UART] [BT] #12 0x4764a4 (/init+0x764a4)
+[1796034188278][UART] [BT] #13 0x479b4c (/init+0x79b4c)
+[1796034188278][UART] [BT] #14 0x4751ac (/init+0x751ac)
+[1796034188278][UART] [BT] #15 0x42e0ec (/init+0x2e0ec)
+[1796034188278][UART] [BT] #16 0x1001c1e41c (/system/lib64/bootstrap/libc.so+0x4941c)
+[1796034188278][UART] [BT] #17 0x42e048 (/init+0x2e048)
+[1796034188278][UART] [BT] #18 0x2004cd48 (/system/bin/bootstrap/linker64+0x4cd48)
+[1796034188278][ERROR] Guest fault: Guest halted with non-zero exit=134, insns=18710846
+[1796034188278][STAGE:TRAPPED] Guest halted with non-zero exit=134, insns=18710846

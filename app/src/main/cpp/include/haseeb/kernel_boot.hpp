@@ -451,7 +451,7 @@ private:
     bool exited_ = false;
     int exit_status_ = 0;
 
-    static constexpr size_t kSyscallTraceSize = 128;
+    static constexpr size_t kSyscallTraceSize = 256;
     std::array<SyscallTraceEntry, kSyscallTraceSize> syscall_ring_{};
     size_t syscall_head_ = 0;
     uint64_t syscall_total_ = 0;

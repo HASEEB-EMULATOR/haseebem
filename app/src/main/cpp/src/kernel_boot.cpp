@@ -2063,9 +2063,9 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
     const uint64_t fault_pc = (st.sys.elr_el1 != 0ULL) ? st.sys.elr_el1 : st.pc;
 
     // Print rolling syscall and instruction history BEFORE the crash footer so
-    // tail-capped log viewers always retain [FAIL], [ABORT_MSG], [REGS], and [BT].
-    LogToUart(DumpRecentSyscalls(64));
-    LogToUart(cpu.DumpRecentTrace(48));
+    // tail-capped log viewers always retain [FAIL], [ABORT_MSG], [REGS], [BT], and [CODE].
+    LogToUart(DumpRecentSyscalls(128));
+    LogToUart(cpu.DumpRecentTrace(32));
 
     std::ostringstream hdr;
     hdr << "[FAIL] " << reason
@@ -2111,14 +2111,17 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
         LogToUart(regs.str());
     }
 
-    // Frame-pointer stack backtrace (up to 24 frames), plus SP code-pointer hints if short
+    // Frame-pointer stack backtrace (up to 24 frames), plus [CODE] words around top callers
+    std::vector<uint64_t> bt_addrs;
     {
         std::ostringstream bt;
         int frames = 0;
         bt << "[BT] #00 " << DescribeGuestAddress(vm, fault_pc) << "\r\n";
+        bt_addrs.push_back(fault_pc);
         ++frames;
         if (st.x[30] != 0ULL && st.x[30] != fault_pc) {
             bt << "[BT] #01 " << DescribeGuestAddress(vm, st.x[30]) << "\r\n";
+            bt_addrs.push_back(st.x[30]);
             ++frames;
         }
         uint64_t fp = UntagUserVa(st.x[29]);
@@ -2128,6 +2131,7 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
             if (pair[1] != 0ULL) {
                 bt << "[BT] #" << std::dec << std::setw(2) << std::setfill('0') << frame
                    << " " << DescribeGuestAddress(vm, pair[1]) << "\r\n";
+                bt_addrs.push_back(pair[1]);
                 ++frames;
             }
             const uint64_t next_fp = UntagUserVa(pair[0]);
@@ -2154,6 +2158,25 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
             }
         }
         LogToUart(bt.str());
+    }
+
+    // Dump 12 instruction words around callers #02..#08 for exact machine-code root cause
+    if (bt_addrs.size() > 2u) {
+        std::ostringstream code_oss;
+        const size_t end_idx = std::min<size_t>(bt_addrs.size(), 9u);
+        for (size_t idx = 2u; idx < end_idx; ++idx) {
+            const uint64_t addr = UntagUserVa(bt_addrs[idx]) & ~3ULL;
+            if (addr < 32ULL) continue;
+            uint32_t words[12]{};
+            if (!ReadUserBytes(cpu, addr - 32ULL, words, sizeof(words))) continue;
+            code_oss << "[CODE] #" << std::dec << std::setw(2) << std::setfill('0') << idx
+                     << " @0x" << std::hex << (addr - 32ULL) << ":";
+            for (uint32_t w : words) {
+                code_oss << " " << std::hex << std::setw(8) << std::setfill('0') << w;
+            }
+            code_oss << "\r\n";
+        }
+        LogToUart(code_oss.str());
     }
 }
 
