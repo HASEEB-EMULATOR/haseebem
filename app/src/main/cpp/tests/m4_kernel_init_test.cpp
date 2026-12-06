@@ -1538,6 +1538,104 @@ void TestDtSingleNulByNamePmsgMountAndDiag() {
     std::cout << "[PASS] Test 8: Single-NUL DT vbmeta/compatible, distinct by-name rdev, /dev/pmsg0, mount & [REGS]/[BT]\n";
 }
 
+// Test 9: MAP_FIXED_NOREPLACE returns -EEXIST (-17) on overlapping PROT_NONE/mapped ranges,
+// and BL/BLR calls emit [CALL] entries on failure diagnostics.
+void TestMmapFixedNoreplaceAndCallTrace() {
+    auto bl = [](int32_t rel_insns) -> uint32_t {
+        return 0x94000000u | (static_cast<uint32_t>(rel_insns) & 0x03FFFFFFu);
+    };
+    constexpr uint32_t kRet = 0xD65F03C0u;
+
+    CodeBlobBuilder cb;
+    const size_t ok_msg = cb.AddString("[MMAP-NOREPLACE-OK]\n");
+
+    // Helper call target at start, skipped via B helper_skip
+    cb.insns.push_back(B(2));
+    const size_t helper_idx = cb.insns.size();
+    cb.insns.push_back(kRet);
+
+    // 1. mmap(0x1100000000, 4096, PROT_NONE=0, MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE=0x100022, -1, 0)
+    EmitImm64(cb.insns, 0, 0x1100000000ULL);
+    cb.insns.push_back(Movz(1, 4096u));
+    cb.insns.push_back(Movz(2, 0u));
+    EmitImm64(cb.insns, 3, 0x100022ULL);
+    EmitImm64(cb.insns, 4, static_cast<uint64_t>(-1));
+    cb.insns.push_back(Movz(5, 0u));
+    cb.insns.push_back(Movz(8, 222u)); // mmap
+    cb.insns.push_back(Svc(0));
+    EmitImm64(cb.insns, 10, 0x1100000000ULL);
+    cb.insns.push_back(0xEB0A001Fu); // CMP X0, X10
+    const size_t f1 = cb.insns.size(); cb.insns.push_back(0);
+
+    // 2. Second mmap at same addr with MAP_FIXED_NOREPLACE must return -17 (-EEXIST)
+    EmitImm64(cb.insns, 0, 0x1100000000ULL);
+    cb.insns.push_back(Movz(1, 4096u));
+    cb.insns.push_back(Movz(2, 3u)); // PROT_READ | PROT_WRITE
+    EmitImm64(cb.insns, 3, 0x100022ULL);
+    EmitImm64(cb.insns, 4, static_cast<uint64_t>(-1));
+    cb.insns.push_back(Movz(5, 0u));
+    cb.insns.push_back(Movz(8, 222u));
+    cb.insns.push_back(Svc(0));
+    EmitImm64(cb.insns, 10, static_cast<uint64_t>(-17));
+    cb.insns.push_back(0xEB0A001Fu); // CMP X0, X10
+    const size_t f2 = cb.insns.size(); cb.insns.push_back(0);
+
+    // Emit success banner and exercise BL so [CALL] ring has an entry before tgkill(6)
+    cb.insns.push_back(Movz(0, 1u));
+    cb.EmitAdrPlaceholder(1, ok_msg);
+    cb.insns.push_back(Movz(2, 20u));
+    cb.insns.push_back(Movz(8, 64u));
+    cb.insns.push_back(Svc(0));
+
+    EmitImm64(cb.insns, 0, 0x12345678ULL);
+    EmitImm64(cb.insns, 1, 0xCAFEBABEULL);
+    const size_t call_idx = cb.insns.size();
+    cb.insns.push_back(bl(static_cast<int32_t>(helper_idx - call_idx)));
+
+    cb.insns.push_back(0xAA1F03FDu); // MOV X29, XZR
+    cb.insns.push_back(Movz(0, 1u));
+    cb.insns.push_back(Movz(1, 1u));
+    cb.insns.push_back(Movz(2, 6u));
+    cb.insns.push_back(Movz(8, 131u)); // tgkill
+    cb.insns.push_back(Svc(0));
+
+    const size_t fail_idx = cb.insns.size();
+    cb.insns.push_back(Movz(0, 89u));
+    cb.insns.push_back(Movz(8, 94u));
+    cb.insns.push_back(Svc(0));
+
+    cb.insns[f1] = BCond(1u /* NE */, static_cast<int32_t>(fail_idx - f1));
+    cb.insns[f2] = BCond(1u /* NE */, static_cast<int32_t>(fail_idx - f2));
+
+    std::vector<uint8_t> init_elf = BuildMinimalAArch64Elf64(cb.Finalize());
+    std::vector<uint8_t> rd = GzipVec(CpioArchive::Build({
+        MakeCpio("init", 0100755u, init_elf),
+    }));
+
+    std::vector<uint8_t> boot_bytes = BuildBootImgV2({}, rd, "androidboot.hardware=virt");
+    ParsedBootImage parsed;
+    std::string err;
+    assert(BootImageParser::ParseBootBytes(boot_bytes, parsed, err) == VmError::Ok);
+
+    VirtualMachineSkeleton vm;
+    MachineBootConfig cfg;
+    cfg.ram_mb = 64u;
+    assert(vm.InitializeAndStage(cfg, &parsed, err) == VmError::Ok);
+
+    std::string target;
+    assert(vm.BootGuest(false, target, err) == VmError::Ok);
+    assert(vm.StepGuest(50000ULL) == VmError::Ok);
+    assert(vm.Supervisor()->Exited());
+    assert(vm.Supervisor()->ExitStatus() == 134);
+
+    const std::string uart = vm.Uart().CapturedOutput();
+    assert(uart.find("[MMAP-NOREPLACE-OK]") != std::string::npos);
+    assert(uart.find("[CALL]") != std::string::npos);
+    assert(uart.find("x0=0x12345678") != std::string::npos);
+    assert(uart.find("x1=0xcafebabe") != std::string::npos);
+    std::cout << "[PASS] Test 9: MAP_FIXED_NOREPLACE (-EEXIST) & [CALL] diagnostics\n";
+}
+
 } // namespace
 
 int main() {
@@ -1549,6 +1647,7 @@ int main() {
     TestUniqueInodesProcSelfFdAndSigQueue();
     TestFirstStageMountSelinuxXattrDup3CapNetlink();
     TestDtSingleNulByNamePmsgMountAndDiag();
+    TestMmapFixedNoreplaceAndCallTrace();
     std::cout << "ALL M4 KERNEL & INIT BOOT TESTS PASSED.\n";
     return 0;
 }

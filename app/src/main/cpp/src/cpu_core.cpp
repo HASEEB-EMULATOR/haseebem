@@ -140,6 +140,8 @@ void AArch64CpuCore::Reset(uint64_t entry_pc, uint64_t initial_sp, uint8_t start
     stop_requested_ = false;
     trace_head_ = 0;
     trace_total_ = 0;
+    call_head_ = 0;
+    call_total_ = 0;
 }
 
 std::string AArch64CpuCore::DumpRecentTrace(size_t max_entries) const {
@@ -158,6 +160,18 @@ std::string AArch64CpuCore::DumpRecentTrace(size_t max_entries) const {
             << "\r\n";
     }
     return oss.str();
+}
+
+std::vector<CallTraceEntry> AArch64CpuCore::RecentCalls(size_t max_entries) const {
+    const size_t count = std::min<size_t>(
+        max_entries, static_cast<size_t>(std::min<uint64_t>(call_total_, kCallTraceSize)));
+    std::vector<CallTraceEntry> out;
+    out.reserve(count);
+    const size_t start = (call_head_ + kCallTraceSize - count) % kCallTraceSize;
+    for (size_t i = 0; i < count; ++i) {
+        out.push_back(call_ring_[(start + i) % kCallTraceSize]);
+    }
+    return out;
 }
 
 uint64_t AArch64CpuCore::ContextTag() const {
@@ -892,10 +906,16 @@ bool AArch64CpuCore::ExecuteInstruction(const DecodedInsn& d, uint64_t& next_pc)
         }
 
         case InsnKind::BranchImm: {
+            const uint64_t target = static_cast<uint64_t>(static_cast<int64_t>(state_.pc) + d.simm);
             if (d.set_flags) {
                 state_.x[30] = state_.pc + 4ULL; // BL
+                call_ring_[call_head_] = CallTraceEntry{
+                    state_.pc, target, state_.x[0], state_.x[1],
+                    state_.x[2], state_.x[3], state_.x[8], state_.x[9]};
+                call_head_ = (call_head_ + 1u) % kCallTraceSize;
+                ++call_total_;
             }
-            next_pc = static_cast<uint64_t>(static_cast<int64_t>(state_.pc) + d.simm);
+            next_pc = target;
             return true;
         }
 
@@ -930,6 +950,13 @@ bool AArch64CpuCore::ExecuteInstruction(const DecodedInsn& d, uint64_t& next_pc)
             uint64_t target = state_.ReadRegOrZero(d.rn);
             if (d.cond == 1u) { // BLR
                 state_.x[30] = state_.pc + 4ULL;
+            }
+            if (d.cond == 0u || d.cond == 1u) { // BR or BLR
+                call_ring_[call_head_] = CallTraceEntry{
+                    state_.pc, target, state_.x[0], state_.x[1],
+                    state_.x[2], state_.x[3], state_.x[8], state_.x[9]};
+                call_head_ = (call_head_ + 1u) % kCallTraceSize;
+                ++call_total_;
             }
             next_pc = target;
             return true;

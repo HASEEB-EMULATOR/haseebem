@@ -865,7 +865,8 @@ void EngineRuntime::AppendLog(const std::string& level, const std::string& msg) 
     const bool is_diag_uart = (level == "UART") &&
         (msg.rfind("[TRAP]", 0) == 0 || msg.rfind("[FAIL]", 0) == 0 ||
          msg.rfind("[SIGNAL]", 0) == 0 || msg.rfind("[SYS", 0) == 0 ||
-         msg.rfind("[TRACE]", 0) == 0 || msg.rfind("[REGS]", 0) == 0 ||
+         msg.rfind("[TRACE]", 0) == 0 || msg.rfind("[CALL]", 0) == 0 ||
+         msg.rfind("[REGS]", 0) == 0 ||
          msg.rfind("[BT]", 0) == 0 || msg.rfind("[CODE]", 0) == 0 ||
          msg.rfind("[ABORT_MSG]", 0) == 0 || msg.rfind("[PMSG]", 0) == 0 ||
          msg.rfind("[LOGD]", 0) == 0 || msg.rfind("[KMSG]", 0) == 0 ||

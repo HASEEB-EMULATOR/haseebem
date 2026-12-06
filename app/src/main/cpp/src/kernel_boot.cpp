@@ -116,6 +116,50 @@ bool RangeOverlapsVmRanges(const std::vector<std::pair<uint64_t, uint64_t>>& ran
     return false;
 }
 
+template <typename MappedRegionT>
+void TrimMappedRegions(std::vector<MappedRegionT>& regs, uint64_t start, uint64_t end) {
+    if (start >= end || regs.empty()) return;
+    std::vector<MappedRegionT> next;
+    next.reserve(regs.size());
+    for (auto& r : regs) {
+        if (r.end <= start || r.start >= end) {
+            next.push_back(std::move(r));
+            continue;
+        }
+        if (r.start < start) {
+            MappedRegionT left = r;
+            left.end = start;
+            next.push_back(std::move(left));
+        }
+        if (r.end > end) {
+            MappedRegionT right = r;
+            const bool is_pseudo = right.path.empty() || right.path.front() == '[';
+            if (!is_pseudo) {
+                right.file_offset += (end - right.start);
+            }
+            right.start = end;
+            next.push_back(std::move(right));
+        }
+    }
+    regs.swap(next);
+}
+
+template <typename MappedRegionT>
+void UpdateMappedRegionsPerms(std::vector<MappedRegionT>& regs,
+                              uint64_t start,
+                              uint64_t end,
+                              bool r_perm,
+                              bool w_perm,
+                              bool x_perm) {
+    for (auto& reg : regs) {
+        if (reg.start >= start && reg.end <= end && reg.perms.size() >= 4u) {
+            reg.perms[0] = r_perm ? 'r' : '-';
+            reg.perms[1] = w_perm ? 'w' : '-';
+            reg.perms[2] = x_perm ? 'x' : '-';
+        }
+    }
+}
+
 std::string NormalizeGuestPath(const std::string& raw) {
     if (raw.empty()) return "/";
     std::vector<std::string> parts;
@@ -928,6 +972,9 @@ uint32_t LinuxGuestSupervisor::ComputeFdPollEvents(const OpenFile& of) const {
             if (!of.unix_sock->shutdown_wr && !of.unix_sock->peer_closed) ev |= 0x004u;
         }
         return ev;
+    }
+    if (of.is_netlink) {
+        return 0x004u; // EPOLLOUT only until uevents are queued
     }
     if (of.host_fd >= 0) {
         struct pollfd pfd{};
@@ -2062,10 +2109,27 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
     const CpuState& st = cpu.State();
     const uint64_t fault_pc = (st.sys.elr_el1 != 0ULL) ? st.sys.elr_el1 : st.pc;
 
-    // Print rolling syscall and instruction history BEFORE the crash footer so
-    // tail-capped log viewers always retain [FAIL], [ABORT_MSG], [REGS], [BT], and [CODE].
-    LogToUart(DumpRecentSyscalls(128));
-    LogToUart(cpu.DumpRecentTrace(32));
+    // Print compact rolling syscall, insn, and BL/BLR/BR call history BEFORE the crash
+    // footer so tail-capped viewers always retain [CALL], [FAIL], [REGS], [BT], and [CODE].
+    LogToUart(DumpRecentSyscalls(36));
+    LogToUart(cpu.DumpRecentTrace(12));
+    {
+        const auto calls = cpu.RecentCalls(24);
+        if (!calls.empty()) {
+            std::ostringstream call_oss;
+            for (const auto& c : calls) {
+                call_oss << "[CALL] " << DescribeGuestAddress(vm, c.pc)
+                         << " -> " << DescribeGuestAddress(vm, c.target)
+                         << " x0=0x" << std::hex << c.x0
+                         << " x1=0x" << c.x1
+                         << " x2=0x" << c.x2
+                         << " x3=0x" << c.x3
+                         << " x8=0x" << c.x8
+                         << " x9=0x" << c.x9 << "\r\n";
+            }
+            LogToUart(call_oss.str());
+        }
+    }
 
     std::ostringstream hdr;
     hdr << "[FAIL] " << reason
@@ -2160,17 +2224,17 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
         LogToUart(bt.str());
     }
 
-    // Dump 12 instruction words around callers #02..#08 for exact machine-code root cause
+    // Dump 16 instruction words around callers #02..#08 for exact machine-code root cause
     if (bt_addrs.size() > 2u) {
         std::ostringstream code_oss;
         const size_t end_idx = std::min<size_t>(bt_addrs.size(), 9u);
         for (size_t idx = 2u; idx < end_idx; ++idx) {
             const uint64_t addr = UntagUserVa(bt_addrs[idx]) & ~3ULL;
-            if (addr < 32ULL) continue;
-            uint32_t words[12]{};
-            if (!ReadUserBytes(cpu, addr - 32ULL, words, sizeof(words))) continue;
+            if (addr < 48ULL) continue;
+            uint32_t words[16]{};
+            if (!ReadUserBytes(cpu, addr - 48ULL, words, sizeof(words))) continue;
             code_oss << "[CODE] #" << std::dec << std::setw(2) << std::setfill('0') << idx
-                     << " @0x" << std::hex << (addr - 32ULL) << ":";
+                     << " @0x" << std::hex << (addr - 48ULL) << ":";
             for (uint32_t w : words) {
                 code_oss << " " << std::hex << std::setw(8) << std::setfill('0') << w;
             }
@@ -2245,10 +2309,7 @@ void LinuxGuestSupervisor::UnmapRange4K(AArch64CpuCore& cpu, uint64_t addr, uint
     if (end <= start) return;
     if (GuestTask* cur = CurrentTask(); cur && cur->vm) {
         EraseVmRange(cur->vm->lazy_prot_none_ranges, start, end);
-        auto& regs = cur->vm->mapped_regions;
-        regs.erase(std::remove_if(regs.begin(), regs.end(), [&](const MappedRegion& r) {
-            return r.start >= start && r.end <= end;
-        }), regs.end());
+        TrimMappedRegions(cur->vm->mapped_regions, start, end);
     }
     if (ttbr0_pa_ == 0ULL) return;
 
@@ -2346,8 +2407,11 @@ bool LinuxGuestSupervisor::ProtectRange4K(AArch64CpuCore& cpu,
         }
         va += 4096ULL;
     }
-    if (el0_allow && cur && cur->vm) {
-        EraseVmRange(cur->vm->lazy_prot_none_ranges, start, end);
+    if (cur && cur->vm) {
+        if (el0_allow) {
+            EraseVmRange(cur->vm->lazy_prot_none_ranges, start, end);
+        }
+        UpdateMappedRegionsPerms(cur->vm->mapped_regions, start, end, r, w, x);
     }
     return true;
 }
@@ -5861,20 +5925,35 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
             UnmapRange4K(cpu, addr, len);
             return 0;
         }
-        case 216: { // mremap(old_address, old_size, new_size, flags, ...)
+        case 216: { // mremap(old_address, old_size, new_size, flags, new_address)
             const uint64_t old_addr = UntagUserVa(st.x[0]);
             const uint64_t old_sz = AlignUp4K(st.x[1]);
             const uint64_t new_sz = AlignUp4K(st.x[2]);
             const uint64_t mflags = st.x[3];
             if ((old_addr & 0xFFFULL) != 0ULL || new_sz == 0ULL) return -22;
-            if (new_sz <= old_sz) {
+            if (new_sz <= old_sz && (mflags & 2ULL /* MREMAP_FIXED */) == 0ULL) {
                 if (new_sz < old_sz) UnmapRange4K(cpu, old_addr + new_sz, old_sz - new_sz);
                 return static_cast<int64_t>(old_addr);
             }
-            if ((mflags & 1ULL /* MREMAP_MAYMOVE */) == 0ULL) return -12;
-            const uint64_t new_addr = mmap_cursor_;
-            mmap_cursor_ += new_sz + 4096ULL;
-            if (cur && cur->vm) cur->vm->mmap_cursor = mmap_cursor_;
+            const bool may_move = (mflags & 1ULL /* MREMAP_MAYMOVE */) != 0ULL;
+            const bool fixed_move = (mflags & 2ULL /* MREMAP_FIXED */) != 0ULL;
+            if (!may_move) return -12;
+            uint64_t new_addr = 0ULL;
+            if (fixed_move) {
+                if (!may_move) return -22;
+                new_addr = UntagUserVa(st.x[4]);
+                if (new_addr == 0ULL || (new_addr & 0xFFFULL) != 0ULL ||
+                    new_addr + new_sz < new_addr ||
+                    new_addr + new_sz > 0x0000008000000000ULL) {
+                    return -22;
+                }
+                UnmapRange4K(cpu, new_addr, new_sz);
+            } else {
+                if (mmap_cursor_ + new_sz + 4096ULL > 0x0000008000000000ULL) return -12;
+                new_addr = mmap_cursor_;
+                mmap_cursor_ += new_sz + 4096ULL;
+                if (cur && cur->vm) cur->vm->mmap_cursor = mmap_cursor_;
+            }
             uint8_t page_buf[4096]{};
             for (uint64_t off = 0ULL; off < new_sz; off += 4096ULL) {
                 uint64_t new_pa = 0;
@@ -5898,6 +5977,11 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
                 cpu.Cache().InvalidatePhysPage(new_pa);
             }
             UnmapRange4K(cpu, old_addr, old_sz);
+            if (cur && cur->vm && cur->vm->mapped_regions.size() < 512u) {
+                cur->vm->mapped_regions.push_back(MappedRegion{
+                    new_addr, new_addr + new_sz, 0ULL, "[anon]", "rw-p"
+                });
+            }
             return static_cast<int64_t>(new_addr);
         }
         case 220: { // clone(flags, child_stack, ptid, tls, ctid)
@@ -6084,34 +6168,44 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
             return 0;
         }
         case 222: { // mmap(addr, length, prot, flags, fd, offset)
+            constexpr uint64_t kMaxUserVa = 0x0000008000000000ULL;
             uint64_t addr = UntagUserVa(st.x[0]);
             const uint64_t len = AlignUp4K(st.x[1]);
             const uint64_t prot = st.x[2];
             const uint64_t mflags = st.x[3];
             const int fd = static_cast<int>(static_cast<int32_t>(st.x[4]));
             const uint64_t file_offset = st.x[5];
-            if (len == 0ULL) return -22;
+            if (len == 0ULL || len > kMaxUserVa) return -12;
 
             const bool is_shared = (mflags & 0x01ULL /* MAP_SHARED */) != 0ULL;
             const bool is_fixed = (mflags & 0x10ULL /* MAP_FIXED */) != 0ULL;
+            const bool is_fixed_noreplace = (mflags & 0x100000ULL /* MAP_FIXED_NOREPLACE */) != 0ULL;
             const bool is_anon = (mflags & 0x20ULL /* MAP_ANONYMOUS */) != 0ULL || fd < 0;
 
             auto fd_it = (!is_anon && fd >= 0) ? fds.find(fd) : fds.end();
             if (!is_anon && fd_it == fds.end()) return -9; // EBADF
 
-            if (addr == 0ULL) {
+            if (is_fixed || is_fixed_noreplace) {
+                if ((addr & 0xFFFULL) != 0ULL) return -22; // EINVAL
+                if (addr == 0ULL || addr + len < addr || addr + len > kMaxUserVa) return -12;
+                if (is_fixed_noreplace && RangeHasAnyMapping(addr, len)) {
+                    return -17; // EEXIST
+                }
+            } else if (addr == 0ULL) {
+                if (mmap_cursor_ + len < mmap_cursor_ || mmap_cursor_ + len > kMaxUserVa) return -12;
                 addr = mmap_cursor_;
                 mmap_cursor_ += len + 4096ULL;
             } else {
                 addr = AlignDown4K(addr);
-                if (!is_fixed && RangeHasAnyMapping(addr, len)) {
+                if (addr + len < addr || addr + len > kMaxUserVa || RangeHasAnyMapping(addr, len)) {
+                    if (mmap_cursor_ + len < mmap_cursor_ || mmap_cursor_ + len > kMaxUserVa) return -12;
                     addr = mmap_cursor_;
                     mmap_cursor_ += len + 4096ULL;
                 }
-                if (addr >= 0x0000001000000000ULL && addr + len < 0x0000008000000000ULL &&
-                    addr + len >= mmap_cursor_) {
-                    mmap_cursor_ = addr + len + 4096ULL;
-                }
+            }
+            if (addr >= 0x0000001000000000ULL && addr + len < kMaxUserVa &&
+                addr + len >= mmap_cursor_) {
+                mmap_cursor_ = addr + len + 4096ULL;
             }
             if (cur && cur->vm) cur->vm->mmap_cursor = mmap_cursor_;
 
@@ -6120,7 +6214,7 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
             const bool x_perm = (prot & 4ULL) != 0;
             const bool el0_allow = (r_perm || w_perm || x_perm);
 
-            // Lazy PROT_NONE anonymous virtual reservation (e.g. Scudo/ART 8+ GiB guard arenas)
+            // Lazy PROT_NONE anonymous virtual reservation (e.g. Scudo/ART/CFI guard arenas)
             if (is_anon && !el0_allow) {
                 if (is_fixed) {
                     UnmapRange4K(cpu, addr, len);
@@ -6132,6 +6226,7 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
             }
             if (is_fixed && cur && cur->vm) {
                 EraseVmRange(cur->vm->lazy_prot_none_ranges, addr, addr + len);
+                TrimMappedRegions(cur->vm->mapped_regions, addr, addr + len);
             }
 
             const bool is_fb_map = (fd_it != fds.end() && fd_it->second.is_framebuffer);
@@ -6204,15 +6299,18 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
                 binder_broker_.RegisterMmap(fd_it->second.binder_client_id, addr, len,
                                             std::move(binder_pa_pages));
             }
-            if (!is_anon && fd_it != fds.end() && cur && cur->vm &&
-                cur->vm->mapped_regions.size() < 512u) {
+            if (cur && cur->vm && cur->vm->mapped_regions.size() < 512u) {
                 std::string perms;
                 perms.push_back(r_perm ? 'r' : '-');
                 perms.push_back(w_perm ? 'w' : '-');
                 perms.push_back(x_perm ? 'x' : '-');
                 perms.push_back(is_shared ? 's' : 'p');
                 cur->vm->mapped_regions.push_back(MappedRegion{
-                    addr, addr + len, file_offset, fd_it->second.path, std::move(perms)
+                    addr,
+                    addr + len,
+                    is_anon ? 0ULL : file_offset,
+                    (!is_anon && fd_it != fds.end()) ? fd_it->second.path : "[anon]",
+                    std::move(perms)
                 });
             }
             return static_cast<int64_t>(addr);
@@ -6467,6 +6565,7 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
                     if (LookupL3Pte(va, entry_pa, leaf) && (leaf & (1ULL << 7)) == 0ULL) {
                         const uint64_t pa = leaf & 0x0000FFFFFFFFF000ULL;
                         ram_.WriteBytes(pa, kZeros, sizeof(kZeros));
+                        cpu.Cache().InvalidatePhysPage(pa);
                     }
                 }
             }

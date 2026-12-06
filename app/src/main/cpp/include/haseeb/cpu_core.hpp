@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace haseeb::vm {
 
@@ -22,6 +23,17 @@ struct InsnTraceEntry {
     uint32_t nzcv = 0;
     uint64_t x0 = 0;
     uint64_t x1 = 0;
+};
+
+struct CallTraceEntry {
+    uint64_t pc = 0;
+    uint64_t target = 0;
+    uint64_t x0 = 0;
+    uint64_t x1 = 0;
+    uint64_t x2 = 0;
+    uint64_t x3 = 0;
+    uint64_t x8 = 0;
+    uint64_t x9 = 0;
 };
 
 // Hypervisor/Supervisor HVC/SMC callback used by M3 PSCI / Virtio / Paravirt traps
@@ -61,7 +73,9 @@ public:
     const Arm64Mmu& Mmu() const { return mmu_; }
     TranslationCache& Cache() { return cache_; }
     const TranslationCache& Cache() const { return cache_; }
+    static constexpr size_t kCallTraceSize = 32;
     std::string DumpRecentTrace(size_t max_entries = 16) const;
+    std::vector<CallTraceEntry> RecentCalls(size_t max_entries = 24) const;
 
 private:
     uint64_t ContextTag() const;
@@ -110,6 +124,9 @@ private:
     std::array<InsnTraceEntry, kInsnTraceSize> trace_ring_{};
     size_t trace_head_ = 0;
     uint64_t trace_total_ = 0;
+    std::array<CallTraceEntry, kCallTraceSize> call_ring_{};
+    size_t call_head_ = 0;
+    uint64_t call_total_ = 0;
 };
 
 } // namespace haseeb::vm
