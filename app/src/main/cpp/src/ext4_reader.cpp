@@ -1041,7 +1041,7 @@ bool Ext4Reader::ReadInode(uint32_t inode_num, RawInode& out_inode) const {
 
     uint64_t inode_off = itable_block * static_cast<uint64_t>(block_size_) +
                          static_cast<uint64_t>(index) * static_cast<uint64_t>(inode_size_);
-    std::memset(&out_inode, 0, sizeof(out_inode));
+    out_inode = RawInode{};
     return ReadBytesAt(inode_off, &out_inode, std::min(sizeof(out_inode), static_cast<size_t>(inode_size_)));
 }
 

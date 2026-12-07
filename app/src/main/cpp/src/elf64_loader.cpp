@@ -164,7 +164,12 @@ bool GuestVfsResolver::ReadGuestFile(const std::string& guest_path,
         off_t sz = ::lseek(self_exe_memfd_, 0, SEEK_END);
         if (sz > 0) {
             out_bytes.resize(static_cast<size_t>(sz));
-            ::pread(self_exe_memfd_, out_bytes.data(), out_bytes.size(), 0);
+            const ssize_t n = ::pread(self_exe_memfd_, out_bytes.data(), out_bytes.size(), 0);
+            if (n <= 0) {
+                out_bytes.clear();
+                return false;
+            }
+            out_bytes.resize(static_cast<size_t>(n));
             return true;
         }
     }

@@ -3,6 +3,7 @@
 #include "haseeb/virtio_devices.hpp"
 #include "haseeb/virtio_mmio.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>

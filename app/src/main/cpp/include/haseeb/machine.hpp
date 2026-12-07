@@ -93,7 +93,7 @@ public:
     const LinuxGuestSupervisor* Supervisor() const { return supervisor_.get(); }
     LinuxGuestSupervisor* Supervisor() { return supervisor_.get(); }
 
-    const CpuState& CpuState() const { return cpu_.State(); }
+    const struct CpuState& CpuState() const { return cpu_.State(); }
     AArch64CpuCore& Cpu() { return cpu_; }
     const AArch64CpuCore& Cpu() const { return cpu_; }
 

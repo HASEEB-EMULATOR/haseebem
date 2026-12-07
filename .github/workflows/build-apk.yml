@@ -180,13 +180,15 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq cmake ninja-build g++ xz-utils curl
+          sudo apt-get install -y -qq cmake ninja-build clang g++ xz-utils curl
 
       - name: Configure and build haseeb_vm_host (Release)
         run: |
           set -euo pipefail
           cmake -S app/src/main/cpp -B build-host -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
             -DHASEEB_HOST_BUILD=ON \
             -DHASEEB_BUILD_HOST_TESTS=ON
           cmake --build build-host -j"$(nproc)"
