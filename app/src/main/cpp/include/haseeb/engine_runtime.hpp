@@ -7,10 +7,15 @@
 #include "haseeb/magisk_patcher.hpp"
 #include "haseeb/vm_types.hpp"
 
+#ifdef HASEEB_HOST_BUILD
+#include "haseeb/host_android_stubs.hpp"
+#else
 #include <android/native_window.h>
+#endif
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -68,6 +73,17 @@ public:
     bool IsRunning() const { return running_.load(); }
     vm::VmError Stop();
 
+    using LogCallback = std::function<void(const std::string& level,
+                                           const std::string& msg,
+                                           const std::string& formatted_line)>;
+
+    void SetLogCallback(LogCallback cb);
+    void SetMaxInstructions(uint64_t max_insns) { max_insns_limit_.store(max_insns); }
+    uint64_t InstructionsExecuted() const { return instructions_executed_.load(); }
+    int LastExitCode() const { return last_exit_code_.load(); }
+    std::string LastTrapSummary() const;
+    std::string BootStage() const;
+
     const vm::VirtualMachineSkeleton& Machine() const { return machine_; }
     const vm::ParsedBootImage& BootInfo() const { return boot_image_; }
 
@@ -110,6 +126,7 @@ private:
     std::atomic<int> last_exit_code_{0};
     std::atomic<int> active_tasks_snapshot_{0};
     std::atomic<uint64_t> instructions_executed_{0};
+    std::atomic<uint64_t> max_insns_limit_{0};
     std::atomic<float> measured_fps_{0.0f};
     std::atomic<int64_t> last_scanout_ns_{0};
     std::atomic<int64_t> fps_window_start_ns_{0};
@@ -120,6 +137,9 @@ private:
     std::string active_binary_snapshot_ = "idle";
     std::string last_trap_summary_;
     std::vector<std::string> framework_services_snapshot_;
+
+    std::mutex log_callback_mutex_;
+    LogCallback log_callback_;
 
     std::deque<std::string> log_lines_;
     size_t log_bytes_ = 0;

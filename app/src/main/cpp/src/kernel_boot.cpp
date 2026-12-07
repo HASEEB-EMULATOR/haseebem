@@ -85,33 +85,75 @@ bool AllocZeroPage(GuestRam& ram, uint64_t& cursor, uint64_t limit, uint64_t& ou
     return true;
 }
 
-void EraseVmRange(std::vector<std::pair<uint64_t, uint64_t>>& ranges, uint64_t start, uint64_t end) {
+static constexpr uint64_t kPteSwCowBit = (1ULL << 55);
+
+void EraseLazyRanges(std::vector<LinuxGuestSupervisor::LazyAnonRange>& ranges,
+                     uint64_t start,
+                     uint64_t end) {
     if (start >= end || ranges.empty()) return;
-    std::vector<std::pair<uint64_t, uint64_t>> next;
+    std::vector<LinuxGuestSupervisor::LazyAnonRange> next;
     next.reserve(ranges.size());
     for (const auto& r : ranges) {
-        if (r.second <= start || r.first >= end) {
+        if (r.end <= start || r.start >= end) {
             next.push_back(r);
         } else {
-            if (r.first < start) next.emplace_back(r.first, start);
-            if (r.second > end) next.emplace_back(end, r.second);
+            if (r.start < start) {
+                next.push_back({r.start, start, r.r, r.w, r.x});
+            }
+            if (r.end > end) {
+                next.push_back({end, r.end, r.r, r.w, r.x});
+            }
         }
     }
     ranges.swap(next);
 }
 
-bool IsVaInVmRanges(const std::vector<std::pair<uint64_t, uint64_t>>& ranges, uint64_t va) {
-    for (const auto& r : ranges) {
-        if (va >= r.first && va < r.second) return true;
+void ProtectLazyRanges(std::vector<LinuxGuestSupervisor::LazyAnonRange>& ranges,
+                       uint64_t start,
+                       uint64_t end,
+                       bool r_perm,
+                       bool w_perm,
+                       bool x_perm) {
+    if (start >= end || ranges.empty()) return;
+    std::vector<LinuxGuestSupervisor::LazyAnonRange> next;
+    next.reserve(ranges.size() + 2u);
+    for (const auto& lr : ranges) {
+        if (lr.end <= start || lr.start >= end) {
+            next.push_back(lr);
+        } else {
+            if (lr.start < start) {
+                next.push_back({lr.start, start, lr.r, lr.w, lr.x});
+            }
+            const uint64_t mid_s = std::max(lr.start, start);
+            const uint64_t mid_e = std::min(lr.end, end);
+            if (mid_s < mid_e) {
+                next.push_back({mid_s, mid_e, r_perm, w_perm, x_perm});
+            }
+            if (lr.end > end) {
+                next.push_back({end, lr.end, lr.r, lr.w, lr.x});
+            }
+        }
+    }
+    ranges.swap(next);
+}
+
+bool FindLazyRange(const std::vector<LinuxGuestSupervisor::LazyAnonRange>& ranges,
+                   uint64_t va,
+                   LinuxGuestSupervisor::LazyAnonRange& out) {
+    for (const auto& lr : ranges) {
+        if (va >= lr.start && va < lr.end) {
+            out = lr;
+            return true;
+        }
     }
     return false;
 }
 
-bool RangeOverlapsVmRanges(const std::vector<std::pair<uint64_t, uint64_t>>& ranges,
-                           uint64_t start,
-                           uint64_t end) {
-    for (const auto& r : ranges) {
-        if (start < r.second && end > r.first) return true;
+bool RangeOverlapsLazyRanges(const std::vector<LinuxGuestSupervisor::LazyAnonRange>& ranges,
+                             uint64_t start,
+                             uint64_t end) {
+    for (const auto& lr : ranges) {
+        if (start < lr.end && end > lr.start) return true;
     }
     return false;
 }
@@ -425,17 +467,18 @@ bool MapElfSegments(GuestRam& ram,
     return true;
 }
 
-// Clones an EL0 address space for POSIX fork(): shares RX/RO & EL1 VBAR pages,
-// deep-copies writable EL0 stack/data pages so parent and child never corrupt each other.
+// Clones an EL0 address space for POSIX fork() using Copy-on-Write (CoW):
+// shares RX/RO & EL1 VBAR pages directly, and marks writable EL0 data/stack pages
+// read-only + kPteSwCowBit in both parent and child so writes duplicate on demand.
 bool CloneUserAddressSpace(GuestRam& ram,
                            uint64_t src_ttbr0_pa,
                            uint64_t& dst_ttbr0_pa,
                            uint64_t& phys_cursor,
-                           uint64_t phys_limit) {
+                           uint64_t phys_limit,
+                           std::unordered_map<uint64_t, uint32_t>& cow_refcounts) {
     if (!AllocZeroPage(ram, phys_cursor, phys_limit, dst_ttbr0_pa)) {
         return false;
     }
-    uint8_t copy_buf[4096];
     for (uint64_t l1 = 0; l1 < 512ULL; ++l1) {
         uint64_t d1 = 0;
         if (!ram.ReadU64(src_ttbr0_pa + l1 * 8ULL, d1) || (d1 & 3ULL) != 3ULL) continue;
@@ -451,20 +494,26 @@ bool CloneUserAddressSpace(GuestRam& ram,
                 const uint64_t pa = leaf & 0x0000FFFFFFFFF000ULL;
                 const bool el0_access = (leaf & (1ULL << 6)) != 0ULL;
                 const bool writable = (leaf & (1ULL << 7)) == 0ULL;
+                const bool was_cow = (leaf & kPteSwCowBit) != 0ULL;
                 const bool executable = el0_access ? ((leaf & (1ULL << 54)) == 0ULL)
                                                    : ((leaf & (1ULL << 53)) == 0ULL);
 
-                uint64_t target_pa = pa;
-                if (el0_access && writable && !executable) {
-                    if (!AllocZeroPage(ram, phys_cursor, phys_limit, target_pa)) return false;
-                    if (!ram.ReadBytes(pa, copy_buf, sizeof(copy_buf)) ||
-                        !ram.WriteBytes(target_pa, copy_buf, sizeof(copy_buf))) {
+                if (el0_access && !executable && (writable || was_cow)) {
+                    const uint64_t shared_leaf = leaf | (1ULL << 7) | kPteSwCowBit;
+                    if (shared_leaf != leaf) {
+                        if (!ram.WriteU64(l3_pa + l3 * 8ULL, shared_leaf)) return false;
+                    }
+                    uint32_t& rc = cow_refcounts[pa];
+                    rc = (rc == 0u) ? 2u : (rc + 1u);
+                    if (!Elf64GuestLoader::MapPage4K(ram, dst_ttbr0_pa, phys_cursor, phys_limit,
+                                                     va, pa, el0_access, false, false, true)) {
                         return false;
                     }
-                }
-                if (!Elf64GuestLoader::MapPage4K(ram, dst_ttbr0_pa, phys_cursor, phys_limit,
-                                                 va, target_pa, el0_access, writable, executable)) {
-                    return false;
+                } else {
+                    if (!Elf64GuestLoader::MapPage4K(ram, dst_ttbr0_pa, phys_cursor, phys_limit,
+                                                     va, pa, el0_access, writable, executable, false)) {
+                        return false;
+                    }
                 }
             }
         }
@@ -514,7 +563,8 @@ bool Elf64GuestLoader::MapPage4K(GuestRam& ram,
                                  uint64_t pa,
                                  bool el0_access,
                                  bool writable,
-                                 bool executable) {
+                                 bool executable,
+                                 bool sw_cow) {
     const uint64_t l1_idx = (va >> 30) & 0x1FFULL;
     const uint64_t l2_idx = (va >> 21) & 0x1FFULL;
     const uint64_t l3_idx = (va >> 12) & 0x1FFULL;
@@ -549,6 +599,7 @@ bool Elf64GuestLoader::MapPage4K(GuestRam& ram,
         leaf |= (1ULL << 54);                             // UXN = 1 for EL1 pages
         if (!executable) leaf |= (1ULL << 53);            // PXN = 1 when non-exec
     }
+    if (sw_cow) leaf |= kPteSwCowBit;
     return ram.WriteU64(l3_pa + l3_idx * 8ULL, leaf);
 }
 
@@ -806,6 +857,7 @@ void LinuxGuestSupervisor::CloseSingleOpenFile(OpenFile& of) {
     if (of.host_fd >= 0) {
         ::close(of.host_fd);
         of.host_fd = -1;
+        WakePollWaiters();
     }
     if (of.unix_sock && of.unix_sock.use_count() == 1) {
         if (!of.unix_sock->bound_path.empty()) {
@@ -974,7 +1026,9 @@ uint32_t LinuxGuestSupervisor::ComputeFdPollEvents(const OpenFile& of) const {
         return ev;
     }
     if (of.is_netlink) {
-        return 0x004u; // EPOLLOUT only until uevents are queued
+        uint32_t ev = 0x004u; // EPOLLOUT
+        if (!of.netlink_rx.empty()) ev |= 0x001u; // EPOLLIN
+        return ev;
     }
     if (of.host_fd >= 0) {
         struct pollfd pfd{};
@@ -1402,7 +1456,17 @@ bool LinuxGuestSupervisor::ResolveVfsFile(const std::string& path,
                                           std::string* out_resolved_path,
                                           const std::unordered_map<int, OpenFile>* fds) const {
     std::string norm = NormalizeGuestPath(path);
+    bool runtime_dir_hit = false;
+    std::vector<std::string> runtime_dir_children;
     auto finish_ok = [&]() -> bool {
+        if (runtime_dir_hit) {
+            out_is_dir = true;
+            for (const auto& rc : runtime_dir_children) {
+                if (std::find(out_children.begin(), out_children.end(), rc) == out_children.end()) {
+                    out_children.push_back(rc);
+                }
+            }
+        }
         if (out_resolved_path) *out_resolved_path = norm;
         return true;
     };
@@ -1411,6 +1475,8 @@ bool LinuxGuestSupervisor::ResolveVfsFile(const std::string& path,
         out_data.clear();
         out_children.clear();
         out_is_dir = false;
+        runtime_dir_hit = false;
+        runtime_dir_children.clear();
 
         if (norm == "/proc/self/exe" || norm == "/proc/thread-self/exe") {
             const std::string target = active_binary_.empty() ? "/init" : active_binary_;
@@ -1563,20 +1629,19 @@ bool LinuxGuestSupervisor::ResolveVfsFile(const std::string& path,
             }
         }
         if (runtime_dirs_.find(norm) != runtime_dirs_.end()) {
-            out_is_dir = true;
+            runtime_dir_hit = true;
             const std::string prefix = (norm == "/") ? "/" : (norm + "/");
             auto collect_child = [&](const std::string& p) {
                 if (p.size() > prefix.size() && p.compare(0, prefix.size(), prefix) == 0) {
                     const std::string tail = p.substr(prefix.size());
                     if (!tail.empty() && tail.find('/') == std::string::npos) {
-                        out_children.push_back(tail);
+                        runtime_dir_children.push_back(tail);
                     }
                 }
             };
             for (const auto& d : runtime_dirs_) collect_child(d);
             for (const auto& f : runtime_files_) collect_child(f.first);
             for (const auto& s : runtime_symlinks_) collect_child(s.first);
-            return finish_ok();
         }
 
         // 1. Check initramfs CPIO entries first
@@ -1711,6 +1776,63 @@ bool LinuxGuestSupervisor::ResolveVfsFile(const std::string& path,
                 return finish_ok();
             }
         }
+        // 3b. Treble GSI fallback for /vendor/etc/selinux when system.img has an empty /vendor mountpoint
+        if (norm == "/vendor/etc") {
+            out_is_dir = true;
+            out_children = {"selinux"};
+            return finish_ok();
+        }
+        if (norm == "/vendor/etc/selinux") {
+            out_is_dir = true;
+            out_children = {"plat_sepolicy_vers.txt", "plat_pub_versioned.cil",
+                            "vendor_sepolicy.cil", "vendor_file_contexts",
+                            "vendor_property_contexts", "vendor_service_contexts",
+                            "vendor_hwservice_contexts", "vendor_seapp_contexts"};
+            return finish_ok();
+        }
+        if (norm == "/vendor/etc/selinux/plat_sepolicy_vers.txt") {
+            std::string ver;
+            std::string api_s = ExtractCmdlineParam(cmdline_, "haseeb.api");
+            if (!api_s.empty() && ext4_ && ext4_->IsOpen()) {
+                const std::string cand = api_s + ".0";
+                loader::Ext4Stat st{};
+                if (ext4_->Stat("/system/etc/selinux/mapping/" + cand + ".cil", st) ||
+                    ext4_->Stat("/etc/selinux/mapping/" + cand + ".cil", st)) {
+                    ver = cand;
+                }
+            }
+            if (ver.empty() && ext4_ && ext4_->IsOpen()) {
+                std::vector<loader::Ext4DirEntry> maps;
+                if (ext4_->ReadDir("/system/etc/selinux/mapping", maps) ||
+                    ext4_->ReadDir("/etc/selinux/mapping", maps)) {
+                    int best = -1;
+                    for (const auto& de : maps) {
+                        const size_t pos = de.name.rfind(".cil");
+                        if (pos != std::string::npos && pos + 4u == de.name.size()) {
+                            const std::string stem = de.name.substr(0, pos);
+                            const int val = std::atoi(stem.c_str());
+                            if (val >= best) {
+                                best = val;
+                                ver = stem;
+                            }
+                        }
+                    }
+                }
+            }
+            if (ver.empty()) ver = "29.0";
+            ver.push_back('\n');
+            out_data.assign(ver.begin(), ver.end());
+            return finish_ok();
+        }
+        if (norm == "/vendor/etc/selinux/vendor_sepolicy.cil" ||
+            norm == "/vendor/etc/selinux/plat_pub_versioned.cil" ||
+            norm == "/vendor/etc/selinux/vendor_file_contexts" ||
+            norm == "/vendor/etc/selinux/vendor_property_contexts" ||
+            norm == "/vendor/etc/selinux/vendor_service_contexts" ||
+            norm == "/vendor/etc/selinux/vendor_hwservice_contexts" ||
+            norm == "/vendor/etc/selinux/vendor_seapp_contexts") {
+            return finish_ok();
+        }
         // 4. Fallback standard Android mountpoint directories when omitted by SAR image
         if (norm == "/dev" || norm == "/dev/pts" || norm == "/dev/shm" ||
             norm == "/data" || norm == "/mnt" || norm == "/acct" || norm == "/cache" ||
@@ -1728,8 +1850,12 @@ bool LinuxGuestSupervisor::ResolveVfsFile(const std::string& path,
                 out_children = {"self", "cmdline", "cpuinfo", "meminfo", "mounts", "filesystems",
                                 "stat", "uptime", "loadavg", "version", "device-tree", "sys"};
             } else if (norm == "/sys") {
-                out_children = {"fs", "block", "devices", "class"};
+                out_children = {"fs", "block", "devices", "class", "dev"};
             }
+            return finish_ok();
+        }
+        if (runtime_dir_hit) {
+            out_is_dir = true;
             return finish_ok();
         }
         return false;
@@ -1764,6 +1890,7 @@ bool LinuxGuestSupervisor::MapFreshAddressSpace(AArch64CpuCore& cpu,
     if (reset_phys_cursor) {
         phys_cursor_ = arena_base_;
         vbar_pa_ = 0ULL;
+        cow_refcounts_.clear();
     }
 
     if (!AllocZeroPage(ram_, phys_cursor_, arena_limit_, ttbr0_pa_)) {
@@ -1821,7 +1948,7 @@ bool LinuxGuestSupervisor::MapFreshAddressSpace(AArch64CpuCore& cpu,
         cur->vm->current_brk = current_brk_;
         cur->vm->mmap_cursor = mmap_cursor_;
         cur->vm->fb_mapped_pas.clear();
-        cur->vm->lazy_prot_none_ranges.clear();
+        cur->vm->lazy_anon_ranges.clear();
         cur->vm->mapped_regions.clear();
         if (load.main_end > load.main_base) {
             cur->vm->mapped_regions.push_back(MappedRegion{
@@ -1894,6 +2021,7 @@ VmError LinuxGuestSupervisor::PrepareBoot(AArch64CpuCore& cpu,
     runtime_dirs_.clear();
     runtime_symlinks_.clear();
     runtime_files_.clear();
+    cow_refcounts_.clear();
     runtime_xattrs_.clear();
     CloseAllOpenFds();
     tasks_.clear();
@@ -1954,10 +2082,71 @@ VmError LinuxGuestSupervisor::PrepareBoot(AArch64CpuCore& cpu,
     return VmError::Ok;
 }
 
-bool LinuxGuestSupervisor::ReadUserBytes(AArch64CpuCore& cpu,
-                                         uint64_t uva,
-                                         void* dst,
-                                         size_t len) const {
+bool LinuxGuestSupervisor::HandleUserPageFault(AArch64CpuCore& cpu,
+                                                uint64_t fault_va,
+                                                bool is_write,
+                                                bool is_exec) {
+    if (ttbr0_pa_ == 0ULL) return false;
+    const uint64_t va = AlignDown4K(UntagUserVa(fault_va));
+    uint64_t entry_pa = 0, leaf = 0;
+    if (LookupL3Pte(va, entry_pa, leaf)) {
+        if (is_write && (leaf & kPteSwCowBit) != 0ULL) {
+            const uint64_t old_pa = leaf & 0x0000FFFFFFFFF000ULL;
+            auto it = cow_refcounts_.find(old_pa);
+            const uint32_t rc = (it != cow_refcounts_.end()) ? it->second : 1u;
+            if (rc <= 1u) {
+                if (it != cow_refcounts_.end()) cow_refcounts_.erase(it);
+                const uint64_t new_leaf = leaf & ~((1ULL << 7) | kPteSwCowBit);
+                if (!ram_.WriteU64(entry_pa, new_leaf)) return false;
+                cpu.Mmu().InvalidateVa(va, true, 0);
+                return true;
+            }
+            uint64_t new_pa = 0;
+            if (!AllocZeroPage(ram_, phys_cursor_, arena_limit_, new_pa)) return false;
+            uint8_t copy_buf[4096];
+            if (!ram_.ReadBytes(old_pa, copy_buf, sizeof(copy_buf)) ||
+                !ram_.WriteBytes(new_pa, copy_buf, sizeof(copy_buf))) {
+                return false;
+            }
+            it->second = rc - 1u;
+            const uint64_t new_leaf =
+                (leaf & ~(0x0000FFFFFFFFF000ULL | (1ULL << 7) | kPteSwCowBit)) |
+                (new_pa & 0x0000FFFFFFFFF000ULL);
+            if (!ram_.WriteU64(entry_pa, new_leaf)) return false;
+            cpu.Mmu().InvalidateVa(va, true, 0);
+            return true;
+        }
+        return false;
+    }
+
+    GuestTask* cur = CurrentTask();
+    if (cur && cur->vm) {
+        LazyAnonRange lr{};
+        if (FindLazyRange(cur->vm->lazy_anon_ranges, va, lr)) {
+            const bool el0_allow = (lr.r || lr.w || lr.x);
+            if (!el0_allow) return false;
+            if (is_exec && !lr.x) return false;
+            if (is_write && !lr.w) return false;
+            if (!is_write && !is_exec && !lr.r && !lr.w && !lr.x) return false;
+
+            uint64_t new_pa = 0;
+            if (!AllocZeroPage(ram_, phys_cursor_, arena_limit_, new_pa)) return false;
+            if (!Elf64GuestLoader::MapPage4K(ram_, ttbr0_pa_, phys_cursor_, arena_limit_,
+                                             va, new_pa, true, lr.w, lr.x)) {
+                return false;
+            }
+            cpu.Mmu().InvalidateVa(va, true, 0);
+            if (lr.x) cpu.Cache().InvalidatePhysPage(new_pa);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool LinuxGuestSupervisor::ReadUserBytesNoFault(AArch64CpuCore& cpu,
+                                                uint64_t uva,
+                                                void* dst,
+                                                size_t len) const {
     auto* out = static_cast<uint8_t*>(dst);
     for (size_t i = 0; i < len; ++i) {
         MmuTranslationResult tr = cpu.Mmu().Translate(cpu.State(), uva + i, MemAccessType::Read, false);
@@ -1966,13 +2155,33 @@ bool LinuxGuestSupervisor::ReadUserBytes(AArch64CpuCore& cpu,
     return true;
 }
 
+bool LinuxGuestSupervisor::ReadUserBytes(AArch64CpuCore& cpu,
+                                         uint64_t uva,
+                                         void* dst,
+                                         size_t len) {
+    auto* out = static_cast<uint8_t*>(dst);
+    for (size_t i = 0; i < len; ++i) {
+        MmuTranslationResult tr = cpu.Mmu().Translate(cpu.State(), uva + i, MemAccessType::Read, false);
+        if (!tr.ok) {
+            if (!HandleUserPageFault(cpu, uva + i, false, false)) return false;
+            tr = cpu.Mmu().Translate(cpu.State(), uva + i, MemAccessType::Read, false);
+        }
+        if (!tr.ok || !ram_.ReadBytes(tr.phys_addr, out + i, 1)) return false;
+    }
+    return true;
+}
+
 bool LinuxGuestSupervisor::WriteUserBytes(AArch64CpuCore& cpu,
                                           uint64_t uva,
                                           const void* src,
-                                          size_t len) const {
+                                          size_t len) {
     const auto* in = static_cast<const uint8_t*>(src);
     for (size_t i = 0; i < len; ++i) {
         MmuTranslationResult tr = cpu.Mmu().Translate(cpu.State(), uva + i, MemAccessType::Write, false);
+        if (!tr.ok) {
+            if (!HandleUserPageFault(cpu, uva + i, true, false)) return false;
+            tr = cpu.Mmu().Translate(cpu.State(), uva + i, MemAccessType::Write, false);
+        }
         if (!tr.ok || !ram_.WriteBytes(tr.phys_addr, in + i, 1)) return false;
     }
     return true;
@@ -1980,7 +2189,7 @@ bool LinuxGuestSupervisor::WriteUserBytes(AArch64CpuCore& cpu,
 
 bool LinuxGuestSupervisor::ReadUserString(AArch64CpuCore& cpu,
                                           uint64_t uva,
-                                          std::string& out_str) const {
+                                          std::string& out_str) {
     out_str.clear();
     for (size_t i = 0; i < 4096u; ++i) {
         char ch = 0;
@@ -2017,7 +2226,7 @@ std::string LinuxGuestSupervisor::FormatExceptionTrap(AArch64CpuCore& cpu,
                                                       const CpuState& state,
                                                       uint32_t ec_val) const {
     uint32_t opcode = 0u;
-    const bool has_opc = ReadUserBytes(cpu, state.sys.elr_el1, &opcode, sizeof(opcode));
+    const bool has_opc = ReadUserBytesNoFault(cpu, state.sys.elr_el1, &opcode, sizeof(opcode));
     const GuestTask* cur = CurrentTask();
     const int32_t pid = cur ? cur->pid : 1;
     std::ostringstream oss;
@@ -2140,7 +2349,7 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
 
     if (vm != nullptr && vm->abort_msg_va != 0ULL) {
         char abuf[256]{};
-        if (ReadUserBytes(cpu, vm->abort_msg_va + 8ULL, abuf, sizeof(abuf) - 1u)) {
+        if (ReadUserBytesNoFault(cpu, vm->abort_msg_va + 8ULL, abuf, sizeof(abuf) - 1u)) {
             abuf[sizeof(abuf) - 1u] = '\0';
             for (char& ch : abuf) {
                 if (ch == '\0') break;
@@ -2191,7 +2400,7 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
         uint64_t fp = UntagUserVa(st.x[29]);
         for (int frame = 2; frame < 24 && fp != 0ULL && (fp & 7ULL) == 0ULL; ++frame) {
             uint64_t pair[2]{};
-            if (!ReadUserBytes(cpu, fp, pair, sizeof(pair))) break;
+            if (!ReadUserBytesNoFault(cpu, fp, pair, sizeof(pair))) break;
             if (pair[1] != 0ULL) {
                 bt << "[BT] #" << std::dec << std::setw(2) << std::setfill('0') << frame
                    << " " << DescribeGuestAddress(vm, pair[1]) << "\r\n";
@@ -2207,7 +2416,7 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
             int hints = 0;
             for (uint64_t off = 0; off < 0x200ULL && hints < 10; off += 8ULL) {
                 uint64_t val = 0;
-                if (!ReadUserBytes(cpu, sp + off, &val, sizeof(val))) break;
+                if (!ReadUserBytesNoFault(cpu, sp + off, &val, sizeof(val))) break;
                 const uint64_t cval = UntagUserVa(val);
                 if (cval == 0ULL || (cval & 3ULL) != 0ULL) continue;
                 for (const auto& reg : vm->mapped_regions) {
@@ -2232,7 +2441,7 @@ void LinuxGuestSupervisor::EmitFailureDiagnostics(AArch64CpuCore& cpu,
             const uint64_t addr = UntagUserVa(bt_addrs[idx]) & ~3ULL;
             if (addr < 48ULL) continue;
             uint32_t words[16]{};
-            if (!ReadUserBytes(cpu, addr - 48ULL, words, sizeof(words))) continue;
+            if (!ReadUserBytesNoFault(cpu, addr - 48ULL, words, sizeof(words))) continue;
             code_oss << "[CODE] #" << std::dec << std::setw(2) << std::setfill('0') << idx
                      << " @0x" << std::hex << (addr - 48ULL) << ":";
             for (uint32_t w : words) {
@@ -2268,7 +2477,7 @@ bool LinuxGuestSupervisor::RangeHasAnyMapping(uint64_t addr, uint64_t len) const
     const uint64_t end = start + AlignUp4K(len);
     if (end <= start) return true;
     const GuestTask* cur = CurrentTask();
-    if (cur && cur->vm && RangeOverlapsVmRanges(cur->vm->lazy_prot_none_ranges, start, end)) {
+    if (cur && cur->vm && RangeOverlapsLazyRanges(cur->vm->lazy_anon_ranges, start, end)) {
         return true;
     }
     if (ttbr0_pa_ == 0ULL) return false;
@@ -2308,7 +2517,7 @@ void LinuxGuestSupervisor::UnmapRange4K(AArch64CpuCore& cpu, uint64_t addr, uint
     const uint64_t end = start + AlignUp4K(len);
     if (end <= start) return;
     if (GuestTask* cur = CurrentTask(); cur && cur->vm) {
-        EraseVmRange(cur->vm->lazy_prot_none_ranges, start, end);
+        EraseLazyRanges(cur->vm->lazy_anon_ranges, start, end);
         TrimMappedRegions(cur->vm->mapped_regions, start, end);
     }
     if (ttbr0_pa_ == 0ULL) return;
@@ -2338,6 +2547,13 @@ void LinuxGuestSupervisor::UnmapRange4K(AArch64CpuCore& cpu, uint64_t addr, uint
         uint64_t leaf = 0;
         if (ram_.ReadU64(entry_pa, leaf) && (leaf & 3ULL) == 3ULL) {
             const uint64_t old_pa = leaf & 0x0000FFFFFFFFF000ULL;
+            if ((leaf & kPteSwCowBit) != 0ULL) {
+                auto it = cow_refcounts_.find(old_pa);
+                if (it != cow_refcounts_.end()) {
+                    if (it->second <= 1u) cow_refcounts_.erase(it);
+                    else --it->second;
+                }
+            }
             ram_.WriteU64(entry_pa, 0ULL);
             cpu.Mmu().InvalidateVa(va, true, 0);
             cpu.Cache().InvalidatePhysPage(old_pa);
@@ -2363,26 +2579,26 @@ bool LinuxGuestSupervisor::ProtectRange4K(AArch64CpuCore& cpu,
         uint64_t entry_pa = 0, leaf = 0;
         if (LookupL3Pte(va, entry_pa, leaf)) {
             const uint64_t pa = leaf & 0x0000FFFFFFFFF000ULL;
+            const bool is_cow = (leaf & kPteSwCowBit) != 0ULL;
             uint64_t new_leaf = pa | 3ULL | (1ULL << 10) | (1ULL << 53); // AF=1, PXN=1
             if (el0_allow) new_leaf |= (1ULL << 6);  // AP[1]=1 (EL0 readable)
-            if (!w)        new_leaf |= (1ULL << 7);  // AP[2]=1 (Read-Only)
-            if (!x)        new_leaf |= (1ULL << 54); // UXN=1
+            if (is_cow && w) {
+                // Preserve CoW read-only trap until the page is actually written
+                new_leaf |= (1ULL << 7) | kPteSwCowBit;
+            } else {
+                if (is_cow) {
+                    auto it = cow_refcounts_.find(pa);
+                    if (it != cow_refcounts_.end()) {
+                        if (it->second <= 1u) cow_refcounts_.erase(it);
+                        else --it->second;
+                    }
+                }
+                if (!w) new_leaf |= (1ULL << 7);  // AP[2]=1 (Read-Only)
+            }
+            if (!x) new_leaf |= (1ULL << 54); // UXN=1
             ram_.WriteU64(entry_pa, new_leaf);
             cpu.Mmu().InvalidateVa(va, true, 0);
             if (x) cpu.Cache().InvalidatePhysPage(pa);
-            va += 4096ULL;
-            continue;
-        }
-
-        if (el0_allow && cur && cur->vm && IsVaInVmRanges(cur->vm->lazy_prot_none_ranges, va)) {
-            uint64_t new_pa = 0;
-            if (!AllocZeroPage(ram_, phys_cursor_, arena_limit_, new_pa)) return false;
-            if (!Elf64GuestLoader::MapPage4K(ram_, ttbr0_pa_, phys_cursor_, arena_limit_,
-                                             va, new_pa, el0_allow, w, x)) {
-                return false;
-            }
-            cpu.Mmu().InvalidateVa(va, true, 0);
-            if (x) cpu.Cache().InvalidatePhysPage(new_pa);
             va += 4096ULL;
             continue;
         }
@@ -2408,9 +2624,7 @@ bool LinuxGuestSupervisor::ProtectRange4K(AArch64CpuCore& cpu,
         va += 4096ULL;
     }
     if (cur && cur->vm) {
-        if (el0_allow) {
-            EraseVmRange(cur->vm->lazy_prot_none_ranges, start, end);
-        }
+        ProtectLazyRanges(cur->vm->lazy_anon_ranges, start, end, r, w, x);
         UpdateMappedRegionsPerms(cur->vm->mapped_regions, start, end, r, w, x);
     }
     return true;
@@ -2558,6 +2772,7 @@ int64_t LinuxGuestSupervisor::OpenGuestPath(std::unordered_map<int, OpenFile>& f
             of.is_dir = true;
             of.is_host_storage = true;
             of.dir_children = std::move(children);
+            PopulateDirTypes(of, fds);
             of.st_dev = 3ULL;
             of.st_ino = (hst.st_ino != 0) ? static_cast<uint64_t>(hst.st_ino)
                                           : ComputeGuestInode(norm);
@@ -2623,6 +2838,9 @@ int64_t LinuxGuestSupervisor::OpenGuestPath(std::unordered_map<int, OpenFile>& f
     const std::string eff_path = resolved_path.empty() ? norm : resolved_path;
     const bool overlay_writable = !is_dir && IsWritableGuestOverlayPath(eff_path);
     const bool selinux_writable = !is_dir && IsSelinuxWritableNode(eff_path);
+    const bool is_uevent = !is_dir && eff_path.rfind("/sys/", 0) == 0 &&
+                           eff_path.size() > 7u &&
+                           eff_path.compare(eff_path.size() - 7u, 7u, "/uevent") == 0;
     const bool open_for_write = ((flags & 3ULL) != 0ULL) || ((flags & 01000ULL) != 0ULL);
     if (overlay_writable && ((flags & 01000ULL /* O_TRUNC */) != 0ULL)) {
         data.clear();
@@ -2637,13 +2855,15 @@ int64_t LinuxGuestSupervisor::OpenGuestPath(std::unordered_map<int, OpenFile>& f
     of.fd_flags = cloexec;
     of.is_dir = is_dir;
     of.nonblock = nonblock;
-    of.is_writable_mem = overlay_writable || selinux_writable ||
+    of.is_uevent_trigger = is_uevent;
+    of.is_writable_mem = overlay_writable || selinux_writable || is_uevent ||
                          (runtime_files_.find(eff_path) != runtime_files_.end());
     of.is_runtime_vfs = overlay_writable || (runtime_files_.find(eff_path) != runtime_files_.end());
     if ((flags & 02000ULL /* O_APPEND */) != 0ULL && of.is_writable_mem) {
         of.offset = of.data.size();
     }
     of.dir_children = std::move(children);
+    if (of.is_dir) PopulateDirTypes(of, fds);
     of.st_dev = (IsGuestCharDevicePath(of.path) || IsBlockDevicePath(of.path)) ? 2ULL : 1ULL;
     of.st_ino = ComputeGuestInode(of.path);
     fds.emplace(fd, std::move(of));
@@ -2767,6 +2987,99 @@ int64_t LinuxGuestSupervisor::StatGuestPath(const std::unordered_map<int, OpenFi
     out.st_ino = ComputeGuestInode(canon);
     out.st_size = data.size();
     return 0;
+}
+
+void LinuxGuestSupervisor::PopulateDirTypes(OpenFile& of,
+                                            const std::unordered_map<int, OpenFile>& fds) const {
+    of.dir_types.clear();
+    of.dir_types.reserve(of.dir_children.size());
+    const std::string base = (of.path.empty() || of.path == "/") ? "/" : (of.path + "/");
+    for (const auto& child : of.dir_children) {
+        if (child == "." || child == "..") {
+            of.dir_types.push_back(4u); // DT_DIR
+            continue;
+        }
+        GuestStatMeta meta{};
+        const std::string cpath = (base == "/") ? ("/" + child) : (base + child);
+        if (StatGuestPath(fds, -100, cpath, 0x100ULL /* AT_SYMLINK_NOFOLLOW */, nullptr, meta) == 0) {
+            of.dir_types.push_back(static_cast<uint8_t>((meta.st_mode >> 12) & 0xFu));
+        } else {
+            of.dir_types.push_back(0u); // DT_UNKNOWN
+        }
+    }
+}
+
+void LinuxGuestSupervisor::EmitSysfsUevent(const std::string& sysfs_uevent_path) {
+    if (sysfs_uevent_path.rfind("/sys/", 0) != 0 || sysfs_uevent_path.size() <= 7u) return;
+    const std::string rel = sysfs_uevent_path.substr(4, sysfs_uevent_path.size() - 4u - 7u);
+    std::string devpath = rel;
+    if (rel.rfind("/block/", 0) == 0) {
+        devpath = "/devices/platform/virtio-mmio.0" + rel;
+    } else if (rel.rfind("/dev/block/254:", 0) == 0) {
+        const std::string min_s = rel.substr(15);
+        devpath = (min_s == "0") ? "/devices/platform/virtio-mmio.0/block/vda"
+                                 : ("/devices/platform/virtio-mmio.0/block/vda/vda" + min_s);
+    }
+    std::string subsystem = "platform";
+    if (devpath.find("/block/") != std::string::npos) subsystem = "block";
+    else if (devpath.find("/power_supply/") != std::string::npos) subsystem = "power_supply";
+    else if (devpath.find("/thermal/") != std::string::npos) subsystem = "thermal";
+    else if (devpath.find("/sensors/") != std::string::npos) subsystem = "sensors";
+
+    std::string msg;
+    msg.reserve(256u);
+    msg += "add@" + devpath;
+    msg.push_back('\0');
+    msg += "ACTION=add";
+    msg.push_back('\0');
+    msg += "DEVPATH=" + devpath;
+    msg.push_back('\0');
+    msg += "SUBSYSTEM=" + subsystem;
+    msg.push_back('\0');
+    msg += "SEQNUM=" + std::to_string(++uevent_seq_);
+    msg.push_back('\0');
+
+    std::vector<uint8_t> udata;
+    bool udir = false;
+    std::vector<std::string> uch;
+    if (ResolveVfsFile(sysfs_uevent_path, udata, udir, uch) && !udir && !udata.empty()) {
+        std::string line;
+        for (uint8_t ch : udata) {
+            if (ch == '\n' || ch == '\r' || ch == '\0') {
+                if (!line.empty()) {
+                    msg += line;
+                    msg.push_back('\0');
+                    line.clear();
+                }
+            } else {
+                line.push_back(static_cast<char>(ch));
+            }
+        }
+        if (!line.empty()) {
+            msg += line;
+            msg.push_back('\0');
+        }
+    }
+
+    std::vector<uint8_t> pkt(msg.begin(), msg.end());
+    std::vector<FdTable*> seen_tables;
+    auto push_to_table = [&](std::unordered_map<int, OpenFile>& tbl) {
+        for (auto& kv : tbl) {
+            if (kv.second.is_netlink && kv.second.netlink_protocol == 15) {
+                kv.second.netlink_rx.push_back(pkt);
+            }
+        }
+    };
+    push_to_table(open_fds_);
+    for (auto& t : tasks_) {
+        if (!t || !t->files) continue;
+        FdTable* ptr = t->files.get();
+        if (std::find(seen_tables.begin(), seen_tables.end(), ptr) == seen_tables.end()) {
+            seen_tables.push_back(ptr);
+            push_to_table(ptr->fds);
+        }
+    }
+    WakePollWaiters();
 }
 
 void LinuxGuestSupervisor::HandleBuiltInPropertyServicePacket(
@@ -3353,7 +3666,8 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
                 case 4: // F_SETFL
                     if (it != fds.end()) {
                         it->second.nonblock = (arg & 04000ULL) != 0ULL;
-                        if (it->second.host_fd >= 0) {
+                        if (it->second.host_fd >= 0 &&
+                            it->second.path.rfind("pipe:", 0) != 0) {
                             int hf = ::fcntl(it->second.host_fd, F_GETFL, 0);
                             if (hf >= 0) {
                                 ::fcntl(it->second.host_fd, F_SETFL,
@@ -3549,10 +3863,9 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
         case 59: { // pipe2(pipefd[2], flags)
             int pfds[2]{-1, -1};
             if (::pipe(pfds) != 0) return -static_cast<int64_t>(errno);
-            if (st.x[1] & 04000ULL) {
-                ::fcntl(pfds[0], F_SETFL, O_NONBLOCK);
-                ::fcntl(pfds[1], F_SETFL, O_NONBLOCK);
-            }
+            // Always keep host pipe ends O_NONBLOCK so one guest process cannot stall the VM thread
+            ::fcntl(pfds[0], F_SETFL, O_NONBLOCK);
+            ::fcntl(pfds[1], F_SETFL, O_NONBLOCK);
             const int clo = ((st.x[1] & 02000000ULL) != 0ULL) ? 1 : 0;
             const int rfd = next_fd++;
             const int wfd = next_fd++;
@@ -3825,7 +4138,8 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
                     int32_t nb = 0;
                     if (!ReadUserBytes(cpu, arg, &nb, sizeof(nb))) return -14;
                     it->second.nonblock = (nb != 0);
-                    if (it->second.host_fd >= 0) {
+                    if (it->second.host_fd >= 0 &&
+                        it->second.path.rfind("pipe:", 0) != 0) {
                         int hf = ::fcntl(it->second.host_fd, F_GETFL, 0);
                         if (hf >= 0) {
                             ::fcntl(it->second.host_fd, F_SETFL,
@@ -4012,6 +4326,24 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
                 }
                 return static_cast<int64_t>(n);
             }
+            if (it->second.is_netlink) {
+                if (it->second.netlink_rx.empty()) {
+                    if (it->second.nonblock || !cur) return -11; // EAGAIN
+                    cur->state = TaskState::PollWait;
+                    cur->poll_wait_epfd = -1;
+                    cur->poll_wait_fds = {EpollWatch{fd, 0x001u, 0ULL}};
+                    cur->poll_has_timeout = false;
+                    st.sys.elr_el1 -= 4ULL;
+                    out_retry = true;
+                    out_yield = true;
+                    return 0;
+                }
+                const auto& front = it->second.netlink_rx.front();
+                const size_t n = std::min(count, front.size());
+                if (n > 0u && !WriteUserBytes(cpu, buf, front.data(), n)) return -14;
+                it->second.netlink_rx.pop_front();
+                return static_cast<int64_t>(n);
+            }
             if (it->second.input_dev != nullptr) {
                 constexpr size_t kEvSize = sizeof(VirtioInputDevice::LinuxInputEvent);
                 const size_t max_events = count / kEvSize;
@@ -4159,8 +4491,26 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
             }
             if (it->second.host_fd >= 0) {
                 ssize_t w = ::write(it->second.host_fd, tmp.data(), count);
+                if (w < 0) {
+                    const int err = errno;
+                    if ((err == EAGAIN || err == EWOULDBLOCK) && !it->second.nonblock && cur) {
+                        cur->state = TaskState::PollWait;
+                        cur->poll_wait_epfd = -1;
+                        cur->poll_wait_fds = {EpollWatch{fd, 0x004u, 0ULL}};
+                        cur->poll_has_timeout = false;
+                        st.sys.elr_el1 -= 4ULL;
+                        out_retry = true;
+                        out_yield = true;
+                        return 0;
+                    }
+                    return -static_cast<int64_t>(err);
+                }
                 if (w > 0) WakePollWaiters();
-                return (w >= 0) ? static_cast<int64_t>(w) : -static_cast<int64_t>(errno);
+                return static_cast<int64_t>(w);
+            }
+            if (it->second.is_uevent_trigger) {
+                EmitSysfsUevent(it->second.path);
+                return static_cast<int64_t>(count);
             }
             if (it->second.is_memfd || it->second.is_ashmem || it->second.is_writable_mem) {
                 if (IsProcAttrFilePath(it->second.path) && it->second.offset == 0u) {
@@ -4260,7 +4610,21 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
                 } else if (it->second.host_fd >= 0) {
                     std::vector<uint8_t> hbuf(len);
                     ssize_t r = ::read(it->second.host_fd, hbuf.data(), len);
-                    if (r < 0) return total > 0 ? total : -static_cast<int64_t>(errno);
+                    if (r < 0) {
+                        const int err = errno;
+                        if (total > 0) return total;
+                        if ((err == EAGAIN || err == EWOULDBLOCK) && !it->second.nonblock && cur) {
+                            cur->state = TaskState::PollWait;
+                            cur->poll_wait_epfd = -1;
+                            cur->poll_wait_fds = {EpollWatch{fd, 0x001u, 0ULL}};
+                            cur->poll_has_timeout = false;
+                            st.sys.elr_el1 -= 4ULL;
+                            out_retry = true;
+                            out_yield = true;
+                            return 0;
+                        }
+                        return -static_cast<int64_t>(err);
+                    }
                     if (r > 0 && !WriteUserBytes(cpu, vec[0], hbuf.data(), static_cast<size_t>(r))) return -14;
                     total += static_cast<int64_t>(r);
                     if (static_cast<size_t>(r) < len) break;
@@ -4348,7 +4712,21 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
                         total += static_cast<int64_t>(vec[1]);
                     } else if (it->second.host_fd >= 0) {
                         ssize_t w = ::write(it->second.host_fd, tmp.data(), tmp.size());
-                        if (w < 0) return total > 0 ? total : -static_cast<int64_t>(errno);
+                        if (w < 0) {
+                            const int err = errno;
+                            if (total > 0) return total;
+                            if ((err == EAGAIN || err == EWOULDBLOCK) && !it->second.nonblock && cur) {
+                                cur->state = TaskState::PollWait;
+                                cur->poll_wait_epfd = -1;
+                                cur->poll_wait_fds = {EpollWatch{fd, 0x004u, 0ULL}};
+                                cur->poll_has_timeout = false;
+                                st.sys.elr_el1 -= 4ULL;
+                                out_retry = true;
+                                out_yield = true;
+                                return 0;
+                            }
+                            return -static_cast<int64_t>(err);
+                        }
                         if (w > 0) WakePollWaiters();
                         total += static_cast<int64_t>(w);
                     } else if (it->second.is_memfd || it->second.is_ashmem || it->second.is_writable_mem) {
@@ -5548,7 +5926,32 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
             const bool dontwait = it->second.nonblock || ((rflags & 0x40 /* MSG_DONTWAIT */) != 0);
 
             if (it->second.is_netlink) {
-                return -11; // EAGAIN
+                if (it->second.netlink_rx.empty()) {
+                    if (dontwait || !cur) return -11; // EAGAIN
+                    cur->state = TaskState::PollWait;
+                    cur->poll_wait_epfd = -1;
+                    cur->poll_wait_fds = {EpollWatch{sfd, 0x001u, 0ULL}};
+                    cur->poll_has_timeout = false;
+                    st.sys.elr_el1 -= 4ULL;
+                    out_retry = true;
+                    out_yield = true;
+                    return 0;
+                }
+                const auto& front = it->second.netlink_rx.front();
+                const size_t n = std::min(len, front.size());
+                if (n > 0u && !WriteUserBytes(cpu, st.x[1], front.data(), n)) return -14;
+                if (st.x[4] != 0ULL && st.x[5] != 0ULL) {
+                    uint32_t ulen = 0u;
+                    if (ReadUserBytes(cpu, st.x[5], &ulen, sizeof(ulen))) {
+                        struct LinuxSockaddrNl { uint16_t nl_family; uint16_t nl_pad; uint32_t nl_pid; uint32_t nl_groups; } nl{16u, 0u, 0u, 1u};
+                        const uint32_t actual = sizeof(nl);
+                        const size_t wr = std::min<size_t>(ulen, actual);
+                        if (wr > 0u) WriteUserBytes(cpu, st.x[4], &nl, wr);
+                        WriteUserBytes(cpu, st.x[5], &actual, sizeof(actual));
+                    }
+                }
+                it->second.netlink_rx.pop_front();
+                return static_cast<int64_t>(n);
             }
             if (it->second.unix_sock) {
                 auto& sock = *it->second.unix_sock;
@@ -5631,6 +6034,15 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
                 const int rc = ::setsockopt(it->second.host_fd, static_cast<int>(st.x[1]),
                                             static_cast<int>(st.x[2]), val.data(), olen);
                 return (rc == 0) ? 0 : -static_cast<int64_t>(errno);
+            }
+            if (it->second.is_netlink &&
+                static_cast<int>(st.x[1]) == 1 /* SOL_SOCKET */ &&
+                static_cast<int>(st.x[2]) == 16 /* SO_PASSCRED */) {
+                int32_t v = 0;
+                if (st.x[4] >= 4ULL && ReadUserBytes(cpu, st.x[3], &v, sizeof(v))) {
+                    it->second.netlink_passcred = (v != 0);
+                }
+                return 0;
             }
             return 0;
         }
@@ -5898,7 +6310,55 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
                 return static_cast<int64_t>(data_pos);
             }
             if (it->second.is_netlink) {
-                return -11; // EAGAIN
+                const bool dontwait = it->second.nonblock || ((rflags & 0x40 /* MSG_DONTWAIT */) != 0);
+                if (it->second.netlink_rx.empty()) {
+                    if (dontwait || !cur) return -11; // EAGAIN
+                    cur->state = TaskState::PollWait;
+                    cur->poll_wait_epfd = -1;
+                    cur->poll_wait_fds = {EpollWatch{sfd, 0x001u, 0ULL}};
+                    cur->poll_has_timeout = false;
+                    st.sys.elr_el1 -= 4ULL;
+                    out_retry = true;
+                    out_yield = true;
+                    return 0;
+                }
+                const auto& front = it->second.netlink_rx.front();
+                size_t data_pos = 0u;
+                const size_t iov_cnt = std::min<size_t>(hdr.msg_iovlen, 1024u);
+                for (size_t i = 0; i < iov_cnt && data_pos < front.size(); ++i) {
+                    uint64_t vec[2]{};
+                    if (!ReadUserBytes(cpu, hdr.msg_iov + i * 16ULL, vec, 16)) return -14;
+                    const size_t avail = front.size() - data_pos;
+                    const size_t n = std::min(avail, static_cast<size_t>(vec[1]));
+                    if (n > 0u && !WriteUserBytes(cpu, vec[0], front.data() + data_pos, n)) {
+                        return -14;
+                    }
+                    data_pos += n;
+                }
+                if (hdr.msg_name != 0ULL && hdr.msg_namelen >= 12u) {
+                    struct LinuxSockaddrNl { uint16_t nl_family; uint16_t nl_pad; uint32_t nl_pid; uint32_t nl_groups; } nl{16u, 0u, 0u, 1u};
+                    WriteUserBytes(cpu, hdr.msg_name, &nl, sizeof(nl));
+                    hdr.msg_namelen = sizeof(nl);
+                }
+                uint64_t written_ctrl = 0ULL;
+                hdr.msg_flags = (data_pos < front.size()) ? 0x20 /* MSG_TRUNC */ : 0;
+                if (it->second.netlink_passcred && hdr.msg_control != 0ULL && hdr.msg_controllen >= 28ULL) {
+                    const uint64_t cmsg_len = 28ULL; // 16 + sizeof(ucred)
+                    uint8_t cbuf[32]{};
+                    const int32_t clevel = 1; // SOL_SOCKET
+                    const int32_t ctype = 2;  // SCM_CREDENTIALS
+                    std::memcpy(cbuf + 0u, &cmsg_len, 8u);
+                    std::memcpy(cbuf + 8u, &clevel, 4u);
+                    std::memcpy(cbuf + 12u, &ctype, 4u);
+                    // pid=0 (kernel), uid=0, gid=0 already zero-initialized
+                    const size_t wr_len = std::min<size_t>(sizeof(cbuf), static_cast<size_t>(hdr.msg_controllen));
+                    if (!WriteUserBytes(cpu, hdr.msg_control, cbuf, wr_len)) return -14;
+                    written_ctrl = cmsg_len;
+                }
+                hdr.msg_controllen = written_ctrl;
+                it->second.netlink_rx.pop_front();
+                if (!WriteUserBytes(cpu, st.x[1], &hdr, sizeof(hdr))) return -14;
+                return static_cast<int64_t>(data_pos);
             }
             return -88;
         }
@@ -5963,7 +6423,7 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
                     uint64_t old_entry = 0, old_leaf = 0;
                     if (LookupL3Pte(old_addr + off, old_entry, old_leaf)) {
                         const uint64_t old_pa = old_leaf & 0x0000FFFFFFFFF000ULL;
-                        w = (old_leaf & (1ULL << 7)) == 0ULL;
+                        w = ((old_leaf & (1ULL << 7)) == 0ULL) || ((old_leaf & kPteSwCowBit) != 0ULL);
                         x = (old_leaf & (1ULL << 54)) == 0ULL;
                         ram_.ReadBytes(old_pa, page_buf, sizeof(page_buf));
                         ram_.WriteBytes(new_pa, page_buf, sizeof(page_buf));
@@ -6020,16 +6480,25 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
                 child->vm = cur->vm;
             } else {
                 uint64_t child_ttbr0 = 0ULL;
-                if (!CloneUserAddressSpace(ram_, ttbr0_pa_, child_ttbr0, phys_cursor_, arena_limit_)) {
+                const uint64_t saved_cursor = phys_cursor_;
+                if (!CloneUserAddressSpace(ram_, ttbr0_pa_, child_ttbr0, phys_cursor_, arena_limit_, cow_refcounts_)) {
+                    const uint64_t before_mb = (saved_cursor > arena_base_) ? ((saved_cursor - arena_base_) >> 20) : 0ULL;
+                    const uint64_t after_mb = (phys_cursor_ > arena_base_) ? ((phys_cursor_ - arena_base_) >> 20) : 0ULL;
+                    const uint64_t limit_mb = (arena_limit_ > arena_base_) ? ((arena_limit_ - arena_base_) >> 20) : 0ULL;
+                    LogToUart("[KMSG] <3>haseeb_vm: fork ENOMEM before_mb=" + std::to_string(before_mb) +
+                              " after_mb=" + std::to_string(after_mb) +
+                              " limit_mb=" + std::to_string(limit_mb) + "\n");
+                    phys_cursor_ = saved_cursor;
                     return -12; // ENOMEM
                 }
+                cpu.Mmu().InvalidateAll();
                 child->vm = std::make_shared<VmSpace>();
                 child->vm->ttbr0_pa = child_ttbr0;
                 child->vm->current_brk = current_brk_;
                 child->vm->mmap_cursor = mmap_cursor_;
                 if (cur->vm) {
                     child->vm->fb_mapped_pas = cur->vm->fb_mapped_pas;
-                    child->vm->lazy_prot_none_ranges = cur->vm->lazy_prot_none_ranges;
+                    child->vm->lazy_anon_ranges = cur->vm->lazy_anon_ranges;
                     child->vm->tagged_addr_ctrl = cur->vm->tagged_addr_ctrl;
                 }
             }
@@ -6160,6 +6629,7 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
             sigaltstack_flags_ = 2;
             sigaltstack_size_ = 0ULL;
             if (cur) {
+                cur->binary = path;
                 cur->sigaltstack_sp = 0ULL;
                 cur->sigaltstack_flags = 2;
                 cur->sigaltstack_size = 0ULL;
@@ -6214,18 +6684,18 @@ int64_t LinuxGuestSupervisor::DispatchSyscall(AArch64CpuCore& cpu,
             const bool x_perm = (prot & 4ULL) != 0;
             const bool el0_allow = (r_perm || w_perm || x_perm);
 
-            // Lazy PROT_NONE anonymous virtual reservation (e.g. Scudo/ART/CFI guard arenas)
-            if (is_anon && !el0_allow) {
+            // Demand-paged anonymous virtual reservation (e.g. PROT_NONE guard arenas and large anonymous arenas)
+            if (is_anon && !is_shared && (!el0_allow || len > 16384ULL)) {
                 if (is_fixed) {
                     UnmapRange4K(cpu, addr, len);
                 }
                 if (cur && cur->vm) {
-                    cur->vm->lazy_prot_none_ranges.emplace_back(addr, addr + len);
+                    cur->vm->lazy_anon_ranges.push_back({addr, addr + len, r_perm, w_perm, x_perm});
                 }
                 return static_cast<int64_t>(addr);
             }
             if (is_fixed && cur && cur->vm) {
-                EraseVmRange(cur->vm->lazy_prot_none_ranges, addr, addr + len);
+                EraseLazyRanges(cur->vm->lazy_anon_ranges, addr, addr + len);
                 TrimMappedRegions(cur->vm->mapped_regions, addr, addr + len);
             }
 
@@ -6660,6 +7130,14 @@ HypercallResult LinuxGuestSupervisor::HandleHypercall(AArch64CpuCore& cpu,
                 }
             }
             return HypercallResult{true, false};
+        }
+
+        if (ec_val == ec::kDataAbortLow || ec_val == ec::kInsnAbortLow) {
+            const bool is_exec = (ec_val == ec::kInsnAbortLow);
+            const bool is_write = (!is_exec) && ((state.sys.esr_el1 & (1ULL << 6)) != 0ULL);
+            if (HandleUserPageFault(cpu, state.sys.far_el1, is_write, is_exec)) {
+                return HypercallResult{true, false};
+            }
         }
 
         // Unexpected synchronous/IRQ trap inside EL0/EL1 supervisor — decode & log fully

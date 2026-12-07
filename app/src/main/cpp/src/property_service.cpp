@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -120,7 +121,24 @@ uint32_t PropertyService::HandleSetPropRequest(const std::string& name, const st
 
 void PropertyService::AcceptLoop() {
     while (running_.load()) {
-        int client = ::accept(listen_fd_, nullptr, nullptr);
+        const int lfd = listen_fd_;
+        if (lfd < 0) break;
+        struct pollfd pfd{};
+        pfd.fd = lfd;
+        pfd.events = POLLIN;
+        const int prc = ::poll(&pfd, 1, 25);
+        if (prc < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (prc == 0) {
+            continue;
+        }
+        if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0 &&
+            (pfd.revents & POLLIN) == 0) {
+            break;
+        }
+        int client = ::accept(lfd, nullptr, nullptr);
         if (client < 0) {
             if (!running_.load() || errno == EBADF || errno == EINVAL) break;
             continue;

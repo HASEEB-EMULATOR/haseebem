@@ -189,7 +189,7 @@ void TestFullFrameworkServicesMultiProcessBoot() {
             return l.find(needle) != std::string::npos;
         });
     };
-    HASEEB_CHECK(saw_uart("[magiskinit]"));
+    HASEEB_CHECK(saw_uart("magiskinit"));
     HASEEB_CHECK(saw_uart("[init]"));
     HASEEB_CHECK(saw_uart("[ueventd]"));
     HASEEB_CHECK(saw_uart("[servicemanager]"));

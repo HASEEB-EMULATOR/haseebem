@@ -89,7 +89,7 @@ uint32_t Ldaddal64(uint8_t rs, uint8_t rt, uint8_t rn) {
 }
 
 uint32_t Casal64(uint8_t rs, uint8_t rt, uint8_t rn) {
-    return 0xC860FC00u | (rs << 16) | (rn << 5) | rt;
+    return 0xC8E0FC00u | (rs << 16) | (rn << 5) | rt;
 }
 
 uint32_t Clrex() { return 0xD503305Fu; }

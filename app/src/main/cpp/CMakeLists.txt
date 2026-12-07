@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(HASEEB_BUILD_HOST_TESTS "Build host unit and integration tests" OFF)
 option(HASEEB_BUILD_GUEST_TEST "Build standalone VM integration test binary" OFF)
+option(HASEEB_HOST_BUILD "Build headless host VM harness without Android NDK" OFF)
 
 add_library(
     haseeb_vm_core
@@ -64,7 +65,31 @@ target_compile_options(
 find_package(Threads REQUIRED)
 target_link_libraries(haseeb_vm_core PUBLIC Threads::Threads)
 
-if(ANDROID)
+if(HASEEB_HOST_BUILD)
+    target_compile_definitions(haseeb_vm_core PUBLIC HASEEB_HOST_BUILD=1)
+
+    add_executable(
+        haseeb_vm_host
+        tools/haseeb_vm_host.cpp
+        src/engine_runtime.cpp
+    )
+    target_include_directories(
+        haseeb_vm_host
+        PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_compile_options(
+        haseeb_vm_host
+        PRIVATE
+        -Wall
+        -Wextra
+        -Werror=return-type
+        -O2
+    )
+    target_link_libraries(haseeb_vm_host PRIVATE haseeb_vm_core)
+endif()
+
+if(ANDROID AND NOT HASEEB_HOST_BUILD)
     add_library(
         haseeb_vm
         SHARED
@@ -130,7 +155,7 @@ if(HASEEB_BUILD_HOST_TESTS OR HASEEB_BUILD_GUEST_TEST)
         list(GET pair 1 src_path)
         add_executable(${tgt_name} ${src_path})
         target_include_directories(${tgt_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-        target_compile_options(${tgt_name} PRIVATE -Wall -Wextra -O2)
+        target_compile_options(${tgt_name} PRIVATE -Wall -Wextra -O2 -UNDEBUG)
         target_link_libraries(${tgt_name} PRIVATE haseeb_vm_core)
         if(ANDROID)
             target_link_options(${tgt_name} PRIVATE -Wl,-z,max-page-size=16384)

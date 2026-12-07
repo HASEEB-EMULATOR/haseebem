@@ -79,7 +79,8 @@ public:
                           uint64_t pa,
                           bool el0_access,
                           bool writable,
-                          bool executable);
+                          bool executable,
+                          bool sw_cow = false);
 };
 
 // Multi-process EL1 supervisor + Linux AArch64 SVC ABI runtime for booting CPIO initramfs
@@ -175,9 +176,13 @@ public:
         int netlink_protocol = 0;
         uint32_t netlink_pid = 0;
         uint32_t netlink_groups = 0;
+        bool netlink_passcred = false;
+        std::deque<std::vector<uint8_t>> netlink_rx;
+        bool is_uevent_trigger = false;
         int32_t so_error = 0;
         VirtioInputDevice* input_dev = nullptr;
         std::vector<std::string> dir_children;
+        std::vector<uint8_t> dir_types;
         size_t dir_cursor = 0;
         uint64_t st_dev = 1ULL;
         uint64_t st_ino = 1ULL;
@@ -191,12 +196,20 @@ public:
         std::string perms = "r-xp";
     };
 
+    struct LazyAnonRange {
+        uint64_t start = 0;
+        uint64_t end = 0;
+        bool r = false;
+        bool w = false;
+        bool x = false;
+    };
+
     struct VmSpace {
         uint64_t ttbr0_pa = 0;
         uint64_t current_brk = 0;
         uint64_t mmap_cursor = 0x0000001000000000ULL;
         std::vector<uint64_t> fb_mapped_pas;
-        std::vector<std::pair<uint64_t, uint64_t>> lazy_prot_none_ranges;
+        std::vector<LazyAnonRange> lazy_anon_ranges;
         std::vector<MappedRegion> mapped_regions;
         uint64_t tagged_addr_ctrl = 0;
         uint64_t abort_msg_va = 0;
@@ -384,6 +397,8 @@ private:
                           bool check_access_only);
     uint32_t ComputeFdPollEvents(const OpenFile& of) const;
     uint32_t ComputeGuestFdPollEvents(const std::unordered_map<int, OpenFile>& fds, int fd) const;
+    void PopulateDirTypes(OpenFile& of, const std::unordered_map<int, OpenFile>& fds) const;
+    void EmitSysfsUevent(const std::string& sysfs_uevent_path);
     void WakeBinderWaitersForPid(int32_t target_pid);
     void WakePollWaiters();
     int WakeFutexWaiters(uint64_t pa, int max_wake, uint32_t bitset);
@@ -395,10 +410,12 @@ private:
     void LogToUart(const std::string& msg) const;
     std::string DumpRecentSyscalls(size_t max_entries = 16) const;
     std::string DescribeGuestAddress(const VmSpace* vm, uint64_t va) const;
+    bool HandleUserPageFault(AArch64CpuCore& cpu, uint64_t fault_va, bool is_write, bool is_exec);
     void EmitFailureDiagnostics(AArch64CpuCore& cpu, const std::string& reason) const;
-    bool ReadUserString(AArch64CpuCore& cpu, uint64_t uva, std::string& out_str) const;
-    bool ReadUserBytes(AArch64CpuCore& cpu, uint64_t uva, void* dst, size_t len) const;
-    bool WriteUserBytes(AArch64CpuCore& cpu, uint64_t uva, const void* src, size_t len) const;
+    bool ReadUserBytesNoFault(AArch64CpuCore& cpu, uint64_t uva, void* dst, size_t len) const;
+    bool ReadUserString(AArch64CpuCore& cpu, uint64_t uva, std::string& out_str);
+    bool ReadUserBytes(AArch64CpuCore& cpu, uint64_t uva, void* dst, size_t len);
+    bool WriteUserBytes(AArch64CpuCore& cpu, uint64_t uva, const void* src, size_t len);
     int64_t DispatchSyscall(AArch64CpuCore& cpu, CpuState& st, bool& out_halt, bool& out_retry, bool& out_yield, std::string* out_note = nullptr);
     std::string FormatExceptionTrap(AArch64CpuCore& cpu, const CpuState& state, uint32_t ec) const;
 
@@ -441,6 +458,7 @@ private:
     bool FlushFramebufferToGpu();
 
     int next_fd_ = 3;
+    uint64_t uevent_seq_ = 1000ULL;
     std::unordered_map<int, OpenFile> open_fds_;
     std::unordered_map<std::string, std::weak_ptr<UnixSocketEndpoint>> unix_bound_sockets_;
     int32_t next_pid_ = 1;
@@ -459,6 +477,7 @@ private:
     std::unordered_set<std::string> runtime_dirs_;
     std::unordered_map<std::string, std::string> runtime_symlinks_;
     std::unordered_map<std::string, std::vector<uint8_t>> runtime_files_;
+    std::unordered_map<uint64_t, uint32_t> cow_refcounts_;
     std::unordered_map<std::string, std::unordered_map<std::string, std::vector<uint8_t>>> runtime_xattrs_;
 };
 

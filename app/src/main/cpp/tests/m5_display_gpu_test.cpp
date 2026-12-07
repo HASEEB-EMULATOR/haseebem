@@ -169,6 +169,9 @@ uint32_t Movk(uint8_t xd, uint16_t imm16, uint8_t hw) {
            (static_cast<uint32_t>(imm16) << 5) | (xd & 31u);
 }
 uint32_t Movr64(uint8_t xd, uint8_t xm) {
+    if (xd == 31u || xm == 31u) {
+        return 0x91000000u | (static_cast<uint32_t>(xm & 31u) << 5) | (xd & 31u);
+    }
     return 0xAA0003E0u | (static_cast<uint32_t>(xm & 31u) << 16) | (xd & 31u);
 }
 uint32_t Adr(uint8_t xd, int32_t byte_offset) {

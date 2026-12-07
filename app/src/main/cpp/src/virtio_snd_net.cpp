@@ -149,7 +149,7 @@ void VirtioSndDevice::HandleQueue(VirtioMmioDevice& transport, uint32_t queue_id
             uint32_t status = kStatusOk;
             const uint32_t wlen = transport.TotalWriteBytes(chain);
             if (wlen >= 4u) {
-                transport.CopyToChain(chain, rlen, &status, 4u);
+                transport.CopyToChain(chain, 0u, &status, 4u);
             }
             transport.PushUsed(0u, chain.head_idx, std::min<uint32_t>(wlen, 4u));
         }
@@ -173,7 +173,7 @@ void VirtioSndDevice::HandleQueue(VirtioMmioDevice& transport, uint32_t queue_id
             uint32_t status[2]{kStatusOk, 0u};
             const uint32_t wlen = transport.TotalWriteBytes(chain);
             const uint32_t ack = std::min<uint32_t>(wlen, sizeof(status));
-            if (ack > 0u) transport.CopyToChain(chain, rlen, status, ack);
+            if (ack > 0u) transport.CopyToChain(chain, 0u, status, ack);
             transport.PushUsed(2u, chain.head_idx, ack);
         }
         return;
@@ -182,7 +182,6 @@ void VirtioSndDevice::HandleQueue(VirtioMmioDevice& transport, uint32_t queue_id
     if (queue_idx == 3u) {
         // rxq: deliver host capture PCM samples to guest
         while (transport.PopAvailChain(3u, chain)) {
-            const uint32_t rlen = transport.TotalReadBytes(chain);
             const uint32_t wlen = transport.TotalWriteBytes(chain);
             std::vector<uint8_t> out(wlen, 0u);
             if (wlen > 8u) {
@@ -193,7 +192,7 @@ void VirtioSndDevice::HandleQueue(VirtioMmioDevice& transport, uint32_t queue_id
                 std::memcpy(out.data(), &ok, 4u);
                 std::memcpy(out.data() + 8u, cap.data(), max_samp * sizeof(int16_t));
             }
-            if (wlen > 0u) transport.CopyToChain(chain, rlen, out.data(), wlen);
+            if (wlen > 0u) transport.CopyToChain(chain, 0u, out.data(), wlen);
             transport.PushUsed(3u, chain.head_idx, wlen);
         }
     }

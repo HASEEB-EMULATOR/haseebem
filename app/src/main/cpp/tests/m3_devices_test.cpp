@@ -74,7 +74,7 @@ uint32_t Msr(uint32_t op0, uint32_t op1, uint32_t crn, uint32_t crm, uint32_t op
 }
 
 uint32_t MsrDaifClr(uint8_t imm4) {
-    return 0xD50340DFu | (static_cast<uint32_t>(imm4 & 0xFu) << 8);
+    return 0xD50340FFu | (static_cast<uint32_t>(imm4 & 0xFu) << 8);
 }
 
 struct SplitQueueLayout {

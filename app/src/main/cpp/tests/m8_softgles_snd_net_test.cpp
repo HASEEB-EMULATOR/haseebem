@@ -32,6 +32,7 @@ struct SplitQueueLayout {
     uint64_t used_pa = 0;
     uint32_t qsize = 32;
     uint16_t next_avail = 0;
+    uint16_t next_desc = 0;
     uint16_t next_used_seen = 0;
 };
 
@@ -77,11 +78,13 @@ void PostRxBuffers(GuestRam& ram,
                    uint32_t count,
                    uint32_t stride_bytes) {
     for (uint32_t i = 0; i < count; ++i) {
-        const uint16_t d_idx = q.next_avail % q.qsize;
+        const uint16_t d_idx = q.next_desc % q.qsize;
+        ++q.next_desc;
         RawVringDesc d{buf_base_pa + static_cast<uint64_t>(d_idx) * stride_bytes,
                        stride_bytes, 2u /*VRING_DESC_F_WRITE*/, 0u};
         HASEEB_CHECK(ram.WriteBytes(q.desc_pa + static_cast<uint64_t>(d_idx) * 16ULL, &d, sizeof(d)));
-        HASEEB_CHECK(ram.WriteBytes(q.avail_pa + 4ULL + d_idx * 2ULL, &d_idx, sizeof(d_idx)));
+        const uint16_t a_slot = q.next_avail % q.qsize;
+        HASEEB_CHECK(ram.WriteBytes(q.avail_pa + 4ULL + a_slot * 2ULL, &d_idx, sizeof(d_idx)));
         ++q.next_avail;
     }
     HASEEB_CHECK(ram.WriteBytes(q.avail_pa + 2ULL, &q.next_avail, sizeof(q.next_avail)));
@@ -121,23 +124,22 @@ void SubmitOutChain(GuestRam& ram,
                     uint64_t resp_pa = 0ULL,
                     uint32_t resp_len = 0u) {
     HASEEB_CHECK(ram.WriteBytes(out_pa, out_data, out_len));
-    const uint16_t d0 = q.next_avail % q.qsize;
+    const uint16_t d0 = q.next_desc % q.qsize;
     if (resp_len > 0u) {
-        const uint16_t d1 = (q.next_avail + 1u) % q.qsize;
+        const uint16_t d1 = (q.next_desc + 1u) % q.qsize;
+        q.next_desc += 2u;
         RawVringDesc desc0{out_pa, out_len, 1u /*NEXT*/, d1};
         RawVringDesc desc1{resp_pa, resp_len, 2u /*WRITE*/, 0u};
         HASEEB_CHECK(ram.WriteBytes(q.desc_pa + static_cast<uint64_t>(d0) * 16ULL, &desc0, sizeof(desc0)));
         HASEEB_CHECK(ram.WriteBytes(q.desc_pa + static_cast<uint64_t>(d1) * 16ULL, &desc1, sizeof(desc1)));
-        const uint16_t slot = q.next_avail % q.qsize;
-        HASEEB_CHECK(ram.WriteBytes(q.avail_pa + 4ULL + slot * 2ULL, &d0, sizeof(d0)));
-        q.next_avail += 2u;
     } else {
+        ++q.next_desc;
         RawVringDesc desc0{out_pa, out_len, 0u, 0u};
         HASEEB_CHECK(ram.WriteBytes(q.desc_pa + static_cast<uint64_t>(d0) * 16ULL, &desc0, sizeof(desc0)));
-        const uint16_t slot = q.next_avail % q.qsize;
-        HASEEB_CHECK(ram.WriteBytes(q.avail_pa + 4ULL + slot * 2ULL, &d0, sizeof(d0)));
-        ++q.next_avail;
     }
+    const uint16_t slot = q.next_avail % q.qsize;
+    HASEEB_CHECK(ram.WriteBytes(q.avail_pa + 4ULL + slot * 2ULL, &d0, sizeof(d0)));
+    ++q.next_avail;
     HASEEB_CHECK(ram.WriteBytes(q.avail_pa + 2ULL, &q.next_avail, sizeof(q.next_avail)));
     dev.Write(0x050u, 4, qidx);
 }
@@ -156,6 +158,9 @@ uint32_t Movk(uint8_t xd, uint16_t imm16, uint8_t hw) {
            (static_cast<uint32_t>(imm16) << 5) | (xd & 31u);
 }
 uint32_t Movr64(uint8_t xd, uint8_t xm) {
+    if (xd == 31u || xm == 31u) {
+        return 0x91000000u | (static_cast<uint32_t>(xm & 31u) << 5) | (xd & 31u);
+    }
     return 0xAA0003E0u | (static_cast<uint32_t>(xm & 31u) << 16) | (xd & 31u);
 }
 uint32_t Adr(uint8_t xd, int32_t byte_offset) {

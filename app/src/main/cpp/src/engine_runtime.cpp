@@ -2,7 +2,9 @@
 #include "haseeb/compression.hpp"
 
 #include <algorithm>
+#ifndef HASEEB_HOST_BUILD
 #include <android/log.h>
+#endif
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -54,6 +56,21 @@ EngineRuntime::EngineRuntime()
 
 EngineRuntime::~EngineRuntime() {
     Stop();
+}
+
+void EngineRuntime::SetLogCallback(LogCallback cb) {
+    std::lock_guard<std::mutex> lock(log_callback_mutex_);
+    log_callback_ = std::move(cb);
+}
+
+std::string EngineRuntime::LastTrapSummary() const {
+    std::lock_guard<std::mutex> tlock(trace_mutex_);
+    return last_trap_summary_;
+}
+
+std::string EngineRuntime::BootStage() const {
+    std::lock_guard<std::mutex> tlock(trace_mutex_);
+    return boot_stage_;
 }
 
 vm::VmError EngineRuntime::SetPath(const std::string& dir) {
@@ -540,7 +557,22 @@ vm::VmError EngineRuntime::Start(int api, int width, int height, int dpi, int ra
 void EngineRuntime::RunGuestLoop() {
     uint64_t next_milestone = 100000ULL;
     while (running_.load()) {
-        vm::VmError step_res = machine_.StepGuest(100000ULL);
+        const uint64_t max_insns = max_insns_limit_.load();
+        const uint64_t executed_now = machine_.CpuState().instructions_executed;
+        if (max_insns > 0ULL && executed_now >= max_insns) {
+            const std::string done_msg =
+                "Instruction budget reached cleanly (" + std::to_string(executed_now) +
+                " insns, no trap)";
+            AppendLog("INFO", done_msg);
+            SetCheckpoint("LIMIT_REACHED", done_msg);
+            running_.store(false);
+            break;
+        }
+        uint64_t step_budget = 100000ULL;
+        if (max_insns > 0ULL) {
+            step_budget = std::min<uint64_t>(step_budget, max_insns - executed_now);
+        }
+        vm::VmError step_res = machine_.StepGuest(step_budget);
         const auto& st = machine_.CpuState();
         instructions_executed_.store(st.instructions_executed);
 
@@ -877,12 +909,23 @@ void EngineRuntime::AppendLog(const std::string& level, const std::string& msg) 
         WriteTraceFileLocked(line);
     }
 
-    std::lock_guard<std::mutex> lock(log_mutex_);
-    log_lines_.push_back(line);
-    log_bytes_ += line.size() + 1;
-    while (log_bytes_ > kMaxLogBufferBytes && !log_lines_.empty()) {
-        log_bytes_ -= log_lines_.front().size() + 1;
-        log_lines_.pop_front();
+    {
+        std::lock_guard<std::mutex> lock(log_mutex_);
+        log_lines_.push_back(line);
+        log_bytes_ += line.size() + 1;
+        while (log_bytes_ > kMaxLogBufferBytes && !log_lines_.empty()) {
+            log_bytes_ -= log_lines_.front().size() + 1;
+            log_lines_.pop_front();
+        }
+    }
+
+    LogCallback cb;
+    {
+        std::lock_guard<std::mutex> clock(log_callback_mutex_);
+        cb = log_callback_;
+    }
+    if (cb) {
+        cb(level, msg, line);
     }
 }
 

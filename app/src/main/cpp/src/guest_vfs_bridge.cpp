@@ -352,29 +352,123 @@ bool GuestVfsBridge::TryResolveSpecialVfs(const std::string& norm_path,
         norm_path == "/sys/fs/selinux/create" || norm_path == "/sys/fs/selinux/context") {
         return true;
     }
-    if (norm_path == "/sys/block") {
+    struct BlockPartInfo { uint32_t minor; const char* partname; };
+    static constexpr BlockPartInfo kBlockParts[] = {
+        {1u, "system"}, {2u, "vendor"}, {3u, "product"}, {4u, "system_ext"}, {5u, "odm"},
+        {6u, "userdata"}, {7u, "cache"}, {8u, "metadata"}, {9u, "vbmeta"}, {10u, "boot"},
+    };
+    auto resolve_block_sysfs = [&](const std::string& sub) -> bool {
+        // sub is relative to .../block (e.g. "", "/vda", "/vda/uevent", "/vda/vda1", "/vda/vda1/uevent")
+        if (sub.empty()) {
+            out_is_dir = true;
+            out_children = {"vda"};
+            return true;
+        }
+        if (sub == "/vda") {
+            out_is_dir = true;
+            out_children = {"dev", "size", "uevent"};
+            for (const auto& p : kBlockParts) {
+                out_children.push_back("vda" + std::to_string(p.minor));
+            }
+            return true;
+        }
+        if (sub == "/vda/dev") {
+            const std::string v = "254:0\n";
+            out_data.assign(v.begin(), v.end());
+            return true;
+        }
+        if (sub == "/vda/size") {
+            const std::string v = "4194304\n";
+            out_data.assign(v.begin(), v.end());
+            return true;
+        }
+        if (sub == "/vda/uevent") {
+            const std::string v = "MAJOR=254\nMINOR=0\nDEVNAME=vda\nDEVTYPE=disk\n";
+            out_data.assign(v.begin(), v.end());
+            return true;
+        }
+        if (sub.rfind("/vda/vda", 0) == 0) {
+            const std::string rest = sub.substr(8);
+            const size_t sl = rest.find('/');
+            const std::string num_s = (sl == std::string::npos) ? rest : rest.substr(0, sl);
+            const std::string tail = (sl == std::string::npos) ? "" : rest.substr(sl);
+            uint32_t minor = 0u;
+            const char* partname = nullptr;
+            for (const auto& p : kBlockParts) {
+                if (std::to_string(p.minor) == num_s) {
+                    minor = p.minor;
+                    partname = p.partname;
+                    break;
+                }
+            }
+            if (!partname) return false;
+            if (tail.empty()) {
+                out_is_dir = true;
+                out_children = {"dev", "size", "partition", "uevent"};
+                return true;
+            }
+            if (tail == "/dev") {
+                const std::string v = "254:" + std::to_string(minor) + "\n";
+                out_data.assign(v.begin(), v.end());
+                return true;
+            }
+            if (tail == "/size") {
+                const std::string v = "1048576\n";
+                out_data.assign(v.begin(), v.end());
+                return true;
+            }
+            if (tail == "/partition") {
+                const std::string v = std::to_string(minor) + "\n";
+                out_data.assign(v.begin(), v.end());
+                return true;
+            }
+            if (tail == "/uevent") {
+                std::ostringstream oss;
+                oss << "MAJOR=254\nMINOR=" << minor << "\nDEVNAME=vda" << minor
+                    << "\nDEVTYPE=partition\nPARTN=" << minor << "\nPARTNAME=" << partname << "\n";
+                const std::string v = oss.str();
+                out_data.assign(v.begin(), v.end());
+                return true;
+            }
+        }
+        return false;
+    };
+
+    if (norm_path == "/sys/block" || norm_path.rfind("/sys/block/", 0) == 0) {
+        if (resolve_block_sysfs(norm_path.substr(10))) return true;
+    }
+    if (norm_path == "/sys/devices") {
         out_is_dir = true;
-        out_children = {"vda"};
+        out_children = {"platform", "system"};
         return true;
     }
-    if (norm_path == "/sys/block/vda") {
+    if (norm_path == "/sys/devices/platform") {
         out_is_dir = true;
-        out_children = {"dev", "size", "uevent"};
+        out_children = {"virtio-mmio.0"};
         return true;
     }
-    if (norm_path == "/sys/block/vda/dev") {
-        const std::string v = "254:0\n";
+    if (norm_path == "/sys/devices/platform/virtio-mmio.0") {
+        out_is_dir = true;
+        out_children = {"block", "uevent"};
+        return true;
+    }
+    if (norm_path == "/sys/devices/platform/virtio-mmio.0/uevent") {
+        const std::string v = "DRIVER=virtio-mmio\nMODALIAS=virtio:virtio-mmio\n";
         out_data.assign(v.begin(), v.end());
         return true;
     }
-    if (norm_path == "/sys/block/vda/size") {
-        const std::string v = "4194304\n";
-        out_data.assign(v.begin(), v.end());
+    if (norm_path == "/sys/devices/platform/virtio-mmio.0/block" ||
+        norm_path.rfind("/sys/devices/platform/virtio-mmio.0/block/", 0) == 0) {
+        if (resolve_block_sysfs(norm_path.substr(40))) return true;
+    }
+    if (norm_path == "/sys/devices/system") {
+        out_is_dir = true;
+        out_children = {"cpu"};
         return true;
     }
-    if (norm_path == "/sys/block/vda/uevent") {
-        const std::string v = "MAJOR=254\nMINOR=0\nDEVNAME=vda\nDEVTYPE=disk\n";
-        out_data.assign(v.begin(), v.end());
+    if (norm_path == "/sys/devices/system/cpu") {
+        out_is_dir = true;
+        out_children = {"online", "possible", "present"};
         return true;
     }
     if (norm_path == "/sys/devices/system/cpu/online" ||
@@ -383,6 +477,75 @@ bool GuestVfsBridge::TryResolveSpecialVfs(const std::string& norm_path,
         const std::string cpus = "0-3\n";
         out_data.assign(cpus.begin(), cpus.end());
         return true;
+    }
+    if (norm_path == "/sys/class") {
+        out_is_dir = true;
+        out_children = {"block", "power_supply", "thermal", "sensors"};
+        return true;
+    }
+    if (norm_path == "/sys/class/block") {
+        out_is_dir = true;
+        out_children = {"vda"};
+        for (const auto& p : kBlockParts) {
+            out_children.push_back("vda" + std::to_string(p.minor));
+        }
+        return true;
+    }
+    if (norm_path == "/sys/class/power_supply") {
+        out_is_dir = true;
+        out_children = {"battery", "usb"};
+        return true;
+    }
+    if (norm_path == "/sys/class/power_supply/battery") {
+        out_is_dir = true;
+        out_children = {"capacity", "status", "health", "temp", "voltage_now", "current_now", "present"};
+        return true;
+    }
+    if (norm_path == "/sys/class/power_supply/usb") {
+        out_is_dir = true;
+        out_children = {"online"};
+        return true;
+    }
+    if (norm_path == "/sys/class/thermal") {
+        out_is_dir = true;
+        out_children = {"thermal_zone0"};
+        return true;
+    }
+    if (norm_path == "/sys/class/thermal/thermal_zone0") {
+        out_is_dir = true;
+        out_children = {"temp", "type"};
+        return true;
+    }
+    if (norm_path == "/sys/class/sensors") {
+        out_is_dir = true;
+        out_children = {"accel", "gyro", "mag", "light", "proximity"};
+        return true;
+    }
+    if (norm_path == "/sys/dev") {
+        out_is_dir = true;
+        out_children = {"block"};
+        return true;
+    }
+    if (norm_path == "/sys/dev/block") {
+        out_is_dir = true;
+        out_children = {"254:0"};
+        for (const auto& p : kBlockParts) {
+            out_children.push_back("254:" + std::to_string(p.minor));
+        }
+        return true;
+    }
+    if (norm_path == "/sys/dev/block/254:0") {
+        return resolve_block_sysfs("/vda");
+    }
+    if (norm_path.rfind("/sys/dev/block/254:0/", 0) == 0) {
+        return resolve_block_sysfs("/vda" + norm_path.substr(20));
+    }
+    if (norm_path.rfind("/sys/dev/block/254:", 0) == 0) {
+        const std::string rest = norm_path.substr(19);
+        const size_t sl = rest.find('/');
+        const std::string min_s = (sl == std::string::npos) ? rest : rest.substr(0, sl);
+        const std::string tail = (sl == std::string::npos) ? "" : rest.substr(sl);
+        return resolve_block_sysfs("/vda/vda" + min_s + tail);
     }
 
     // 2. Virtual sysfs battery/thermal/sensor nodes
@@ -430,7 +593,8 @@ bool GuestVfsBridge::TryResolveSpecialVfs(const std::string& norm_path,
     }
     if (norm_path == "/dev/block") {
         out_is_dir = true;
-        out_children = {"vda", "by-name"};
+        out_children = {"vda", "vda1", "vda2", "vda3", "vda4", "vda5",
+                        "vda6", "vda7", "vda8", "vda9", "vda10", "by-name"};
         return true;
     }
     if (norm_path == "/dev/block/by-name") {
@@ -440,6 +604,7 @@ bool GuestVfsBridge::TryResolveSpecialVfs(const std::string& norm_path,
         return true;
     }
     if (norm_path == "/dev/block/vda" ||
+        (norm_path.rfind("/dev/block/vda", 0) == 0 && norm_path.size() <= 16u) ||
         norm_path == "/dev/block/by-name/system" ||
         norm_path == "/dev/block/by-name/vendor" ||
         norm_path == "/dev/block/by-name/product" ||
@@ -616,7 +781,8 @@ int64_t GuestVfsBridge::BuildGetDents64(LinuxGuestSupervisor::OpenFile& of,
         std::memcpy(out.data() + start + 0u, &d_ino, 8u);
         std::memcpy(out.data() + start + 8u, &d_off, 8u);
         std::memcpy(out.data() + start + 16u, &d_reclen, 2u);
-        out[start + 18u] = 0u; // DT_UNKNOWN (callers use fstatat/statx for subdirs vs files)
+        const uint8_t d_type = (of.dir_cursor < of.dir_types.size()) ? of.dir_types[of.dir_cursor] : 0u;
+        out[start + 18u] = d_type;
         std::memcpy(out.data() + start + 19u, name.data(), name.size());
         out[start + 19u + name.size()] = 0u;
         ++of.dir_cursor;

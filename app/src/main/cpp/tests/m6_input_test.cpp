@@ -170,6 +170,9 @@ uint32_t Movk(uint8_t xd, uint16_t imm16, uint8_t hw) {
            (static_cast<uint32_t>(imm16) << 5) | (xd & 31u);
 }
 uint32_t Movr64(uint8_t xd, uint8_t xm) {
+    if (xd == 31u || xm == 31u) {
+        return 0x91000000u | (static_cast<uint32_t>(xm & 31u) << 5) | (xd & 31u);
+    }
     return 0xAA0003E0u | (static_cast<uint32_t>(xm & 31u) << 16) | (xd & 31u);
 }
 uint32_t Adr(uint8_t xd, int32_t byte_offset) {
@@ -401,16 +404,24 @@ void TestVirtioInputProbeConfigAndIrq() {
     vm.InjectTouch(0 /*ACTION_DOWN*/, 123, 456, 0);
     vm.InjectKey(96 /*KEYCODE_BUTTON_A*/, true);
 
-    // Check GICv3 INTID 54 & INTID 55 fired
+    // Check GICv3 INTID 54 & INTID 55 fired (level-triggered SPIs: ACK device before EOIR)
     HASEEB_CHECK(vm.Gic().HasPendingIrq(0));
     uint32_t i0 = vm.Gic().ReadSysReg(0, GicV3::kIccIar1El1);
     HASEEB_CHECK(i0 == 54u || i0 == 55u);
+    if (i0 == 54u) {
+        touch_mmio.Write(0x064u, 4, touch_mmio.Read(0x060u, 4));
+    } else {
+        kbd_mmio.Write(0x064u, 4, kbd_mmio.Read(0x060u, 4));
+    }
     vm.Gic().WriteSysReg(0, GicV3::kIccEoir1El1, i0);
     uint32_t i1 = vm.Gic().ReadSysReg(0, GicV3::kIccIar1El1);
     HASEEB_CHECK((i1 == 54u || i1 == 55u) && i1 != i0);
+    if (i1 == 54u) {
+        touch_mmio.Write(0x064u, 4, touch_mmio.Read(0x060u, 4));
+    } else {
+        kbd_mmio.Write(0x064u, 4, kbd_mmio.Read(0x060u, 4));
+    }
     vm.Gic().WriteSysReg(0, GicV3::kIccEoir1El1, i1);
-    touch_mmio.Write(0x064u, 4, touch_mmio.Read(0x060u, 4));
-    kbd_mmio.Write(0x064u, 4, kbd_mmio.Read(0x060u, 4));
 
     auto t_evs = DrainUsedEvents(vm.Ram(), touch_eq, touch_rx_pa);
     HASEEB_CHECK(t_evs.size() >= 6u);

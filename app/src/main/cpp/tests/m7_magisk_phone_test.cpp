@@ -41,6 +41,9 @@ uint32_t Movk(uint8_t xd, uint16_t imm16, uint8_t hw) {
            (static_cast<uint32_t>(imm16) << 5) | (xd & 31u);
 }
 uint32_t Movr64(uint8_t xd, uint8_t xm) {
+    if (xd == 31u || xm == 31u) {
+        return 0x91000000u | (static_cast<uint32_t>(xm & 31u) << 5) | (xd & 31u);
+    }
     return 0xAA0003E0u | (static_cast<uint32_t>(xm & 31u) << 16) | (xd & 31u);
 }
 uint32_t Adr(uint8_t xd, int32_t byte_offset) {
@@ -175,8 +178,8 @@ std::vector<uint8_t> BuildStockBootV3(const std::vector<uint8_t>& ramdisk) {
     };
     std::memcpy(img.data(), "ANDROID!", 8);
     put32(12, static_cast<uint32_t>(ramdisk.size()));
-    put32(20, 3u);
-    put32(24, 1580u);
+    put32(20, 1580u);
+    put32(40, 3u);
     std::memcpy(img.data() + 44u, "console=ttyAMA0", 15);
     if (!ramdisk.empty()) std::memcpy(img.data() + kPage, ramdisk.data(), ramdisk.size());
     return img;
@@ -238,7 +241,7 @@ void TestPhoneHardwareHubRealSensorsAndCamera() {
     PhoneHardwareHub hw;
     hw.Reset();
 
-    float min_z = 100.0f, max_z = -100.0f;
+    float min_y = 100.0f, max_y = -100.0f;
     float min_gx = 100.0f, max_gx = -100.0f;
     uint64_t prev_ts = 0;
     for (int i = 0; i < 16; ++i) {
@@ -248,13 +251,13 @@ void TestPhoneHardwareHubRealSensorsAndCamera() {
         HASEEB_CHECK(all[0].accuracy == 3u);
         HASEEB_CHECK(all[0].timestamp_ns >= prev_ts && all[0].timestamp_ns > 0ULL);
         prev_ts = all[0].timestamp_ns;
-        min_z = std::min(min_z, all[0].v[2]);
-        max_z = std::max(max_z, all[0].v[2]);
+        min_y = std::min(min_y, all[0].v[1]);
+        max_y = std::max(max_y, all[0].v[1]);
         min_gx = std::min(min_gx, all[2].v[0]);
         max_gx = std::max(max_gx, all[2].v[0]);
     }
-    HASEEB_CHECK(min_z > 9.4f && max_z < 10.2f);
-    HASEEB_CHECK(max_z > min_z);
+    HASEEB_CHECK(min_y > 9.4f && max_y < 10.2f);
+    HASEEB_CHECK(max_y > min_y);
     HASEEB_CHECK(max_gx > min_gx);
 
     // Override accel & verify deterministic center
@@ -592,6 +595,9 @@ void TestEl0MagiskPhonePropertiesSensorsAndStorage() {
     cfg.width = 720u;
     cfg.height = 1280u;
     HASEEB_CHECK(vm.InitializeAndStage(cfg, &parsed, err) == VmError::Ok);
+
+    std::vector<std::string> uart_lines;
+    vm.Uart().SetLineCallback([&](const std::string& l) { uart_lines.push_back(l); });
 
     std::string booted_target;
     HASEEB_CHECK(vm.BootGuest(true, booted_target, err) == VmError::Ok);

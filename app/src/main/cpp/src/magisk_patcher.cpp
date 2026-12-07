@@ -331,9 +331,9 @@ MagiskPatchResult BootImagePatcher::PatchBootBytes(const std::vector<uint8_t>& s
     if (const CpioEntry* orig_init = CpioArchive::FindEntry(entries, "init")) {
         if (CpioArchive::FindEntry(entries, ".backup/init") == nullptr &&
             orig_init->IsRegular() && !orig_init->data.empty()) {
-            ensure_dir(".backup");
             CpioEntry backup_init = *orig_init;
             backup_init.name = ".backup/init";
+            ensure_dir(".backup");
             upsert_entry(backup_init);
         }
     }

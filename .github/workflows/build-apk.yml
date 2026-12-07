@@ -166,3 +166,54 @@ jobs:
           prerelease: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  host-boot-test:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install host build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake ninja-build g++ xz-utils curl
+
+      - name: Configure and build haseeb_vm_host (Release)
+        run: |
+          set -euo pipefail
+          cmake -S app/src/main/cpp -B build-host -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DHASEEB_HOST_BUILD=ON \
+            -DHASEEB_BUILD_HOST_TESTS=ON
+          cmake --build build-host -j"$(nproc)"
+
+      - name: Run host VM unit and integration tests
+        run: |
+          set -euo pipefail
+          ctest --test-dir build-host --output-on-failure
+
+      - name: Download Android 10 ARM64 GSI image
+        run: |
+          set -euo pipefail
+          curl -fSLo system.img.xz \
+            https://github.com/phhusson/treble_experimentations/releases/download/v222/system-quack-arm64-ab-vanilla.img.xz
+          xz -d -T0 system.img.xz
+          ls -lh system.img
+
+      - name: Run headless VM boot harness (50M instructions)
+        run: |
+          set -euo pipefail
+          ./build-host/haseeb_vm_host --system system.img --max-insns 50000000 2>&1 | tee host.log
+
+      - name: Upload host.log artifact
+        if: always() && hashFiles('host.log') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-boot-log
+          path: host.log
+          if-no-files-found: warn
+
